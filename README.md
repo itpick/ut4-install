@@ -187,6 +187,9 @@ settings so we can tune for your hardware.
 
 ## Screenshots
 
+<p align="center"><img src="docs/gameplay-blitz.png" alt="Blitz gameplay on FR-ChocolateFactory — first-person combat, delivery point and HUD" width="760"></p>
+<p align="center"><em>Blitz on FR-ChocolateFactory — live in the UE5.8 client.</em></p>
+
 | Main menu | Hub |
 |---|---|
 | ![Main menu](docs/mainmenu.png) | ![Hub lobby](docs/hub.png) |
