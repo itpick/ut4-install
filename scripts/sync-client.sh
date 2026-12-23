@@ -99,7 +99,9 @@ if [ "$NEED" -gt 0 ]; then
       out="$CACHE/$b"
       if block_valid "$out" "$b"; then BDONE=$((BDONE+1)); prog $((BDONE*100/NB)) "$BDONE / $NB files"; continue; fi
       rm -f "$out"                             # drop any truncated/corrupt partial
-      ( curl -fL --retry 3 --retry-delay 2 -o "$out" "$base/$STORE_TAG/$b" >/dev/null 2>&1 ) &
+      # download to <block>.dl and rename only on success: a killed run must not leave a
+      # partial block under its real name (.part-* blocks are accepted if merely non-empty)
+      ( curl -fL --retry 3 --retry-delay 2 -o "$out.dl" "$base/$STORE_TAG/$b" >/dev/null 2>&1 && mv -f "$out.dl" "$out" ) &
       pids="$pids $!"; count=$((count+1))
       if [ "$count" -ge "$PAR" ]; then for p in $pids; do wait "$p"; done; pids=""; BDONE=$((BDONE+count)); count=0; prog $((BDONE*100/NB)) "$BDONE / $NB files"; fi
     done < "$TMP/blocks.txt"
@@ -137,7 +139,13 @@ if [ "$NEED" -gt 0 ]; then
       cat "$@" > "$DEST/$path.uttmp"
     fi
     got=$(sha256of "$DEST/$path.uttmp")
-    if [ "$got" != "$sha" ]; then echo "X sha mismatch: $path"; rm -f "$DEST/$path.uttmp"; exit 1; fi
+    if [ "$got" != "$sha" ]; then
+      echo "X sha mismatch: $path"; rm -f "$DEST/$path.uttmp"
+      # .part-* blocks can't be checked by name, so a bad one would be reused forever: drop
+      # this file's blocks so the next run re-fetches them.
+      oldIFS="$IFS"; IFS=','; for b in $blocks; do [ "$b" = "-" ] || rm -f "$CACHE/$b"; done; IFS="$oldIFS"
+      exit 1
+    fi
     mv -f "$DEST/$path.uttmp" "$DEST/$path"
     [ "$xbit" = 1 ] && chmod +x "$DEST/$path"   # store holds content only - restore exec bit
   done < "$TMP/need.tsv"
