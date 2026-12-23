@@ -1,0 +1,61 @@
+name: contributor-access
+
+# A maintainer approves a "Request contributor access" issue by adding the
+# `approved` label. This workflow then invites the issue AUTHOR (never a
+# username typed into the form) to the ut4-hub `contributors` team, which has
+# read access to the private repos. Members fork the repo to open PRs.
+#
+# Only people with triage+ permission can add labels, so the label is the
+# approval gate. Needs repo secret ORG_INVITE_TOKEN: a token for an org owner
+# with org "Members: read & write" (fine-grained) or the `admin:org` scope (classic).
+
+on:
+  issues:
+    types: [labeled]
+
+permissions:
+  issues: write
+
+jobs:
+  invite:
+    if: github.event.label.name == 'approved' && contains(github.event.issue.labels.*.name, 'access-request')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Invite issue author to ut4-hub/contributors
+        env:
+          GH_TOKEN: ${{ secrets.ORG_INVITE_TOKEN }}
+          USER_LOGIN: ${{ github.event.issue.user.login }}
+          USER_TYPE: ${{ github.event.issue.user.type }}
+        run: |
+          set -euo pipefail
+          if [ "$USER_TYPE" != "User" ]; then echo "::error::author is a $USER_TYPE, not a user"; exit 1; fi
+          if ! printf '%s' "$USER_LOGIN" | grep -Eq '^[A-Za-z0-9](-?[A-Za-z0-9]){0,38}$'; then
+            echo "::error::unexpected login format"; exit 1
+          fi
+          state=$(gh api -X PUT "orgs/ut4-hub/teams/contributors/memberships/$USER_LOGIN" -f role=member --jq .state)
+          echo "membership state: $state"
+          echo "STATE=$state" >> "$GITHUB_ENV"
+
+      - name: Tell the requester and close
+        env:
+          GH_TOKEN: ${{ github.token }}
+          USER_LOGIN: ${{ github.event.issue.user.login }}
+          ISSUE: ${{ github.event.issue.number }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          if [ "${STATE:-}" = "active" ]; then
+            msg="@$USER_LOGIN you're already a member, and have been added to the contributors team. Fork https://github.com/ut4-hub/UnrealTournament or https://github.com/ut4-hub/UnrealEngine to start."
+          else
+            msg="@$USER_LOGIN approved. GitHub has emailed you an invite to the ut4-hub organization (or accept it at https://github.com/orgs/ut4-hub/invitation). After accepting, fork https://github.com/ut4-hub/UnrealTournament or https://github.com/ut4-hub/UnrealEngine and open pull requests from your fork."
+          fi
+          gh issue comment "$ISSUE" -R "$REPO" --body "$msg"
+          gh issue close "$ISSUE" -R "$REPO" --reason completed
+
+      - name: Report failure on the issue
+        if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ISSUE: ${{ github.event.issue.number }}
+          REPO: ${{ github.repository }}
+        run: gh issue comment "$ISSUE" -R "$REPO" --body "The automatic invite failed. A maintainer will look at it (see the contributor-access workflow run)."
