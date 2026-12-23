@@ -208,6 +208,11 @@ install_client() {
     esac
   fi
 
+  # Stock macOS bsdtar has no built-in zstd (it shells out to a 'zstd' binary), so without
+  # one this path downloads ~9 GB and then cannot extract it - and the zstd -t integrity
+  # check below is skipped, so stale parts are never purged. Fail fast instead.
+  command -v zstd >/dev/null || tar --version 2>/dev/null | grep -q libzstd \
+    || die "The full-archive install needs zstd (stock macOS tar can't unpack .zst without it). Install it with 'brew install zstd' and re-run."
   local work="$INSTALL_DIR/.download"; mkdir -p "$work"
   local final="$work/$ARCHIVE"
   local attempt parts

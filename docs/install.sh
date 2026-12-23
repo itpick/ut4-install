@@ -215,6 +215,9 @@ install_client() {
     esac
   fi
 
+  # 'tar -I zstd' execs the zstd binary, so this path cannot extract without it. Check
+  # before pulling ~9 GB of parts, not after (the incremental path above needs no zstd).
+  command -v zstd >/dev/null || die "The full-archive install needs the 'zstd' tool (e.g. sudo apt install zstd). Install it and re-run."
   local work="$INSTALL_DIR/.download"; mkdir -p "$work"
   local final="$work/$ARCHIVE"
   local attempt parts
