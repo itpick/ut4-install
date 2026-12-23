@@ -10,6 +10,8 @@
 # Re-runnable + incremental: unchanged files upload nothing (their blocks already
 # exist in the store). Requires: bash, jq, curl, sha256sum, split. Token in ~/.ghcr_token
 set -u
+# declare -A below needs bash 4+; macOS /bin/bash is 3.2, where it fails and the script limps on
+[ "${BASH_VERSINFO[0]}" -ge 4 ] || { echo "X needs bash 4+ (on macOS run it with Homebrew bash)"; exit 1; }
 STAGE="${1:?staged_dir}"; PLAT="${2:?platform}"; BUILD="${3:?build_label}"
 # Optional 4th arg: a path prefix prepended to every manifest path (files are still
 # read from STAGE). Use it so manifest paths match where the installer writes them -
@@ -42,13 +44,31 @@ ensure_release() {  # <tag> [prerelease] -> echoes release id
   echo "$rid"
 }
 
-# All asset names on a release (paginated - the store can exceed 100).
+# All asset names on a release (paginated - the store can exceed 100). Fails on an API error
+# instead of returning a short list (which made us re-upload, then delete-and-retry, blocks
+# that were already in the store).
 list_asset_names() {  # <release_id>
-  local rid="$1" page=1 names
+  local rid="$1" page=1 resp names
   while :; do
-    names=$(GH "$API/releases/$rid/assets?per_page=100&page=$page" | jq -r '.[].name')
+    resp=$(GH "$API/releases/$rid/assets?per_page=100&page=$page")
+    printf '%s' "$resp" | jq -e 'type=="array"' >/dev/null 2>&1 \
+      || { echo "X listing assets failed (page $page): $(printf '%s' "$resp" | head -c 200)" >&2; return 1; }
+    names=$(printf '%s' "$resp" | jq -r '.[].name')
     [ -z "$names" ] && break
     printf '%s\n' "$names"
+    page=$((page+1))
+  done
+}
+
+# id of the asset called <name> on a release, searching every page (the store has >100 assets,
+# so a page-1-only lookup missed most of them).
+asset_id() {  # <release_id> <name>
+  local rid="$1" name="$2" page=1 resp id
+  while :; do
+    resp=$(GH "$API/releases/$rid/assets?per_page=100&page=$page")
+    printf '%s' "$resp" | jq -e 'type=="array" and length > 0' >/dev/null 2>&1 || return 0
+    id=$(printf '%s' "$resp" | jq -r --arg n "$name" '.[]|select(.name==$n)|.id' | head -1)
+    [ -n "$id" ] && { echo "$id"; return 0; }
     page=$((page+1))
   done
 }
@@ -64,7 +84,7 @@ upload_asset() {  # <release_id> <name> <filepath>  (stall-resilient + delete-th
       --data-binary @"$fp" "$UP/releases/$rid/assets?name=$name")
     [ "$code" = "201" ] && return 0
     # a stalled/failed POST can leave a partial 'starter' asset; delete it before retry
-    aid=$(GH "$API/releases/$rid/assets?per_page=100" | jq -r --arg n "$name" '.[]|select(.name==$n)|.id' | head -1)
+    aid=$(asset_id "$rid" "$name")
     [ -n "$aid" ] && GH -X DELETE "$API/releases/assets/$aid" >/dev/null
     say "  retry $name (att $att, http=${code:-stall})"; sleep 3
   done
@@ -77,7 +97,8 @@ say "store release $STORE_TAG id=$STORE_ID"
 
 # Set of blocks already in the store (skip re-upload = incremental).
 declare -A HAVE; nhave=0
-while IFS= read -r n; do [ -n "$n" ] && { HAVE["$n"]=1; nhave=$((nhave+1)); }; done < <(list_asset_names "$STORE_ID")
+list_asset_names "$STORE_ID" > "$TMP/have.txt" || exit 1
+while IFS= read -r n; do [ -n "$n" ] && { HAVE["$n"]=1; nhave=$((nhave+1)); }; done < "$TMP/have.txt"
 say "store already holds $nhave blocks"
 
 MANIFEST="$TMP/manifest.json"
