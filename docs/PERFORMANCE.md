@@ -1,6 +1,6 @@
 # Performance & FPS
 
-UT4 on UE5.8 targets high, stable frame rates (competitive shooters want 100+ FPS). This
+UT4 on Unreal Engine (port moving to UE 5.9; current release builds are UE 5.8) targets high, stable frame rates (competitive shooters want 100+ FPS). This
 page covers how to see your frame rate, what we've fixed, how to squeeze out more FPS on
 weaker GPUs, and driver guidance.
 

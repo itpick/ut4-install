@@ -1,6 +1,6 @@
 # Deploying the full UT4 server stack (master + game server + hub)
 
-A worked, end-to-end example of running the **entire** UT4 (UE5.8) backend yourself:
+A worked, end-to-end example of running the **entire** UT4 (Unreal Engine 5.9 port) backend yourself. The server builds available today are UE 5.8, and the image tags and examples below use them; 5.9 servers are not released yet and will not be compatible with 5.8 clients:
 the **master server** (accounts / login / server browser), an optional **XMPP**
 presence service, one or more **dedicated match servers**, and a **hub** (lobby that
 spawns match instances on demand).

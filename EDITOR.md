@@ -1,9 +1,11 @@
-# Building the UT4 (UE5.8) Editor from source
+# Building the UT4 Editor from source (UE 5.9 port; current instructions target UE 5.8)
 
 This is the **advanced, build-it-yourself** guide for mappers and modders who want the
-**Unreal Editor** for the UE5.8 port of Unreal Tournament — the tool you open maps and
+**Unreal Editor** for the Unreal Engine 5.9 port of Unreal Tournament — the tool you open maps and
 assets in, not the game client. It is a from-source build of our engine fork plus the UT
 project. Expect a long first build (hours) and a lot of disk.
+
+> **Version note:** the project is moving to Unreal Engine 5.9 (in progress). The engine fork branch, paths and tags in this guide still refer to **UE 5.8**, the current release; a 5.9 branch will be documented here when it is ready.
 
 > **Just want to *play*?** You don't need any of this — use the
 > [one-click installer](https://ut4-hub.github.io/ut4-install/). The editor is only for

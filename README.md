@@ -1,10 +1,12 @@
-# UT4 on Unreal Engine 5.8 — install guide
+# UT4 on Unreal Engine 5.9 — install guide
 
-Unofficial port of **Unreal Tournament (2017)** from Unreal Engine 4.15 to **Unreal Engine 5.8**.
+Unofficial port of **Unreal Tournament (2017)** from Unreal Engine 4.15 to **Unreal Engine 5.9**.
+
+> **Moving to Unreal Engine 5.9.** The project is being ported from UE 5.8 to **UE 5.9** (in progress). The builds you can download today are still **UE 5.8.0**; 5.9 builds are not released yet. 5.9 clients and servers will not be network-compatible with 5.8, so the move will need a fresh install.
 
 | | |
 |---|---|
-| Engine | Unreal Engine 5.8.0 |
+| Engine (current release builds) | Unreal Engine 5.8.0 — UE 5.9 port in progress |
 | Build | `55116800` |
 | Built | 2026-07-26 |
 | Platforms | Linux ✅ · macOS ✅ · Windows ✅ — see **Current status** below |
@@ -156,7 +158,7 @@ branch; the engine fork is [itpick/UnrealEngine](https://github.com/itpick/Unrea
 > 🐛 **Found a bug, or want a feature?** Please **[open an issue](https://github.com/ut4-hub/ut4-install/issues)**
 > on this repo — bug reports and feature requests are welcome and are how things get fixed and prioritized.
 
-📋 **What's changed since the UE4.15 port?** See the **[CHANGELOG](CHANGELOG.md)** — the bugs fixed and features added on the way to UE5.8.
+📋 **What's changed since the UE4.15 port?** See the **[CHANGELOG](CHANGELOG.md)** — the bugs fixed and features added on the way to UE5.8 (the current release engine; the port to UE 5.9 is in progress).
 
 ---
 
@@ -174,7 +176,7 @@ more FPS on weaker GPUs, and GPU-driver guidance.
 
 | OS | Typical FPS | Notes |
 |----|-------------|-------|
-| **Windows** (Win64) | _TBD_ | D3D12 — keep GPU drivers current (this is UE5.8, not old UT4). |
+| **Windows** (Win64) | _TBD_ | D3D12 — keep GPU drivers current (the current UE5.8 build, not old UT4). |
 | **macOS** (Universal) | _TBD_ | Metal; scales with graphics settings. |
 | **Linux** | _TBD_ | Vulkan; use `-onethread` if startup hangs. |
 
@@ -204,7 +206,7 @@ settings so we can tune for your hardware.
 > above. Everything from here down is the manual route — pulling the client with `oras`,
 > hosting downloadable maps, and running your own server or hub.
 
-🛠️ **Making maps or mods?** See **[EDITOR.md](EDITOR.md)** — how to build the **UT4 (UE5.8)
+🛠️ **Making maps or mods?** See **[EDITOR.md](EDITOR.md)** — how to build the **UT4 (UE5.8, moving to 5.9)
 Editor** from source on macOS, Linux and Windows (and the plan for pre-built editor
 packages). The editor is only needed to open/edit content; to just play, use the installer above.
 
@@ -233,7 +235,7 @@ oras pull ghcr.io/ut4-hub/ut4-install:linux-5.8      # or :mac-5.8
 
 ### Editor (for mappers)
 
-Want to make **maps or mods**? You'll need the UT4 (UE5.8) **Editor** (not needed just to play).
+Want to make **maps or mods**? You'll need the UT4 **Editor** (currently UE5.8; UE 5.9 coming) (not needed just to play).
 
 | Editor | Status | Get it |
 |---|---|---|
@@ -279,7 +281,7 @@ separately); the reconstructions above are rebuilt from those cooked paks, not r
 
 ## Important: you cannot mix versions
 
-A UE5.8 client can only join a UE5.8 server, and a 4.x client can only join a 4.x server.
+A UE5.8 client can only join a UE5.8 server (UE 5.9 builds, when released, will likewise only join 5.9 servers), and a 4.x client can only join a 4.x server.
 The engine network protocol and map serialization both changed, so the two populations are
 mutually unreachable by design — servers advertise their network version and clients filter
 on it.
@@ -525,7 +527,7 @@ Chip in monthly or drop a one-time tip — it all goes straight to keeping the s
 
 ## Mods & community content
 
-Popular UT4 community mods are being ported to UE5.8. **None are finished yet** — this table is updated as each lands:
+Popular UT4 community mods are being ported to UE5.8 (and will follow the project to UE 5.9). **None are finished yet** — this table is updated as each lands:
 
 | Mod | What it is | Status |
 |---|---|---|
