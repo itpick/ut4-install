@@ -64,7 +64,7 @@ BLUE=$'\033[1;34m'; GREEN=$'\033[1;32m'; YELLOW=$'\033[1;33m'; RED=$'\033[1;31m'
 say()  { printf '%s==>%s %s\n'  "$BLUE"  "$NC" "$*"; }
 ok()   { printf '%sOK%s %s\n'    "$GREEN" "$NC" "$*"; }
 warn() { printf '%s!%s %s\n'    "$YELLOW" "$NC" "$*"; }
-die()  { stop_key_watcher 2>/dev/null; is_detail || printf '\n'; printf '%sX %s%s\n'    "$RED" "$*" "$NC" >&2; [ -e /dev/tty ] && { printf 'Press Return to close.' >/dev/tty; read -r _ </dev/tty || true; }; exit 1; }
+die()  { stop_key_watcher 2>/dev/null; is_detail || printf '\n'; printf '%sX %s%s\n'    "$RED" "$*" "$NC" >&2; { : </dev/tty; } 2>/dev/null && { printf 'Press Return to close.' >/dev/tty; read -r _ </dev/tty || true; }; exit 1; }
 
 # ---- progress UI: a phase title + an updating bar by default; the verbose per-step log
 # is hidden unless --details/UT_DETAILS=1 or you press 'd' during a download. A background
@@ -95,23 +95,25 @@ detail(){ is_detail && printf '%s[%s] %s%s\n' "$DIM" "$(date +%T)" "$*" "$NC"; r
 end_phase(){ is_detail || printf '\r\033[K'; }
 # background key-watcher: 'd' flips the state file. Blocking single-char read (-n1) works on
 # bash 3.2 (macOS). Only run it around downloads so it never races the y/N prompts.
-start_key_watcher(){ [ -e /dev/tty ] || return 0; [ -n "$UT_WATCHER" ] && return 0
+start_key_watcher(){ { : </dev/tty; } 2>/dev/null || return 0; [ -n "$UT_WATCHER" ] && return 0
   ( while IFS= read -rsn1 _k </dev/tty 2>/dev/null; do
       case "$_k" in
         d|D) if [ "$(cat "$UT_STATEF" 2>/dev/null)" = 1 ]; then printf '0' > "$UT_STATEF"; printf '\n  %s-- details off --%s\n' "$DIM" "$NC"
              else printf '1' > "$UT_STATEF"; printf '\n  %s-- details on (press d to hide) --%s\n' "$DIM" "$NC"; fi ;;
       esac
     done ) & UT_WATCHER=$!; }
-stop_key_watcher(){ [ -n "$UT_WATCHER" ] && kill "$UT_WATCHER" 2>/dev/null; UT_WATCHER=""; }
+# '|| true': with no controlling terminal the watcher has already exited, kill fails, and as
+# the last command of an && list that tripped set -e and silently ended the installer.
+stop_key_watcher(){ [ -n "$UT_WATCHER" ] && kill "$UT_WATCHER" 2>/dev/null || true; UT_WATCHER=""; }
 trap 'stop_key_watcher' EXIT
-ask()  { local p="$1" d="$2" a=""; if [ -e /dev/tty ]; then printf '%s' "$p" >/dev/tty; IFS= read -r a </dev/tty || a=""; fi; printf '%s' "${a:-$d}"; }
+ask()  { local p="$1" d="$2" a=""; if { : </dev/tty; } 2>/dev/null; then printf '%s' "$p" >/dev/tty; IFS= read -r a </dev/tty || a=""; fi; printf '%s' "${a:-$d}"; }
 md5of(){ if command -v md5 >/dev/null; then md5 -q "$1"; else md5sum "$1" | awk '{print $1}'; fi; }
 
 # Arrow-key selector over /dev/tty. Up/Down to move, Enter to choose. Echoes the
 # selected item; falls back to the first item when there's no controlling terminal.
 menu_pick() {
   local opts=("$@") n=$# sel=0 k rest i
-  [ -e /dev/tty ] || { printf '%s' "${opts[0]}"; return; }
+  { : </dev/tty; } 2>/dev/null || { printf '%s' "${opts[0]}"; return; }
   printf '\033[?25l' >/dev/tty
   for ((i=0;i<n;i++)); do
     if [ "$i" -eq "$sel" ]; then printf '  \033[1;36m> %s\033[0m\n' "${opts[$i]}" >/dev/tty
@@ -390,4 +392,4 @@ echo
 say "Launching ..."
 open "$INSTALL_DIR/$APP"
 echo
-[ -e /dev/tty ] && { printf 'Done. Press Return to close this window.' >/dev/tty; read -r _ </dev/tty || true; }
+{ : </dev/tty; } 2>/dev/null && { printf 'Done. Press Return to close this window.' >/dev/tty; read -r _ </dev/tty || true; }
