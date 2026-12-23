@@ -64,13 +64,16 @@ BLUE=$'\033[1;34m'; GREEN=$'\033[1;32m'; YELLOW=$'\033[1;33m'; RED=$'\033[1;31m'
 say()  { printf '%s==>%s %s\n'  "$BLUE"  "$NC" "$*"; }
 ok()   { printf '%sOK%s %s\n'    "$GREEN" "$NC" "$*"; }
 warn() { printf '%s!%s %s\n'    "$YELLOW" "$NC" "$*"; }
-die()  { stop_key_watcher 2>/dev/null; is_detail || printf '\n'; printf '%sX %s%s\n'    "$RED" "$*" "$NC" >&2; [ -e /dev/tty ] && { printf 'Press Return to close.' >/dev/tty; read -r _ </dev/tty || true; }; exit 1; }
+die()  { stop_key_watcher 2>/dev/null; is_detail || printf '\n'; printf '%sX %s%s\n'    "$RED" "$*" "$NC" >&2; { : </dev/tty; } 2>/dev/null && { printf 'Press Return to close.' >/dev/tty; read -r _ </dev/tty || true; }; exit 1; }
 
 # ---- progress UI: a phase title + an updating bar by default; the verbose per-step log
 # is hidden unless --details/UT_DETAILS=1 or you press 'd' during a download. A background
 # key-watcher flips a shared state file, so the 'd' toggle is live AND sticky across this
 # script and the sync helper (which reads the same $UT_STATEF). ----
 mkdir -p "$INSTALL_DIR" 2>/dev/null || true
+# Absolute path: we cd into INSTALL_DIR below, after which a relative --dir/INSTALL_DIR would
+# resolve again from inside itself (sync helper, .download and extraction landed in dir/dir).
+INSTALL_DIR="$(CDPATH='' cd -- "$INSTALL_DIR" 2>/dev/null && pwd || printf '%s' "$INSTALL_DIR")"
 UT_STATEF="${UT_STATEF:-$INSTALL_DIR/.ut-details}"
 printf '%s' "${UT_DETAILS:-0}" > "$UT_STATEF" 2>/dev/null || true
 export UT_STATEF
@@ -92,23 +95,25 @@ detail(){ is_detail && printf '%s[%s] %s%s\n' "$DIM" "$(date +%T)" "$*" "$NC"; r
 end_phase(){ is_detail || printf '\r\033[K'; }
 # background key-watcher: 'd' flips the state file. Blocking single-char read (-n1) works on
 # bash 3.2 (macOS). Only run it around downloads so it never races the y/N prompts.
-start_key_watcher(){ [ -e /dev/tty ] || return 0; [ -n "$UT_WATCHER" ] && return 0
+start_key_watcher(){ { : </dev/tty; } 2>/dev/null || return 0; [ -n "$UT_WATCHER" ] && return 0
   ( while IFS= read -rsn1 _k </dev/tty 2>/dev/null; do
       case "$_k" in
         d|D) if [ "$(cat "$UT_STATEF" 2>/dev/null)" = 1 ]; then printf '0' > "$UT_STATEF"; printf '\n  %s-- details off --%s\n' "$DIM" "$NC"
              else printf '1' > "$UT_STATEF"; printf '\n  %s-- details on (press d to hide) --%s\n' "$DIM" "$NC"; fi ;;
       esac
     done ) & UT_WATCHER=$!; }
-stop_key_watcher(){ [ -n "$UT_WATCHER" ] && kill "$UT_WATCHER" 2>/dev/null; UT_WATCHER=""; }
+# '|| true': with no controlling terminal the watcher has already exited, kill fails, and as
+# the last command of an && list that tripped set -e and silently ended the installer.
+stop_key_watcher(){ [ -n "$UT_WATCHER" ] && kill "$UT_WATCHER" 2>/dev/null || true; UT_WATCHER=""; }
 trap 'stop_key_watcher' EXIT
-ask()  { local p="$1" d="$2" a=""; if [ -e /dev/tty ]; then printf '%s' "$p" >/dev/tty; IFS= read -r a </dev/tty || a=""; fi; printf '%s' "${a:-$d}"; }
+ask()  { local p="$1" d="$2" a=""; if { : </dev/tty; } 2>/dev/null; then printf '%s' "$p" >/dev/tty; IFS= read -r a </dev/tty || a=""; fi; printf '%s' "${a:-$d}"; }
 md5of(){ if command -v md5 >/dev/null; then md5 -q "$1"; else md5sum "$1" | awk '{print $1}'; fi; }
 
 # Arrow-key selector over /dev/tty. Up/Down to move, Enter to choose. Echoes the
 # selected item; falls back to the first item when there's no controlling terminal.
 menu_pick() {
   local opts=("$@") n=$# sel=0 k rest i
-  [ -e /dev/tty ] || { printf '%s' "${opts[0]}"; return; }
+  { : </dev/tty; } 2>/dev/null || { printf '%s' "${opts[0]}"; return; }
   printf '\033[?25l' >/dev/tty
   for ((i=0;i<n;i++)); do
     if [ "$i" -eq "$sel" ]; then printf '  \033[1;36m> %s\033[0m\n' "${opts[$i]}" >/dev/tty
@@ -208,6 +213,11 @@ install_client() {
     esac
   fi
 
+  # Stock macOS bsdtar has no built-in zstd (it shells out to a 'zstd' binary), so without
+  # one this path downloads ~9 GB and then cannot extract it - and the zstd -t integrity
+  # check below is skipped, so stale parts are never purged. Fail fast instead.
+  command -v zstd >/dev/null || tar --version 2>/dev/null | grep -q libzstd \
+    || die "The full-archive install needs zstd (stock macOS tar can't unpack .zst without it). Install it with 'brew install zstd' and re-run."
   local work="$INSTALL_DIR/.download"; mkdir -p "$work"
   local final="$work/$ARCHIVE"
   local attempt parts
@@ -233,7 +243,7 @@ The client release may not be uploaded yet - see the README for the manual (oras
     local total_bytes=0 cl s out asset url
     for s in "${suffixes[@]}"; do
       if [ -z "$s" ]; then url="$DOWNLOAD_BASE/$ARCHIVE"; else url="$DOWNLOAD_BASE/$ARCHIVE.$s"; fi
-      cl=$(curl -fsSLI "$url" 2>/dev/null | awk 'tolower($1)=="content-length:"{v=$2} END{gsub(/\r/,"",v); print v+0}')
+      cl=$(curl -fsSLI "$url" 2>/dev/null | awk 'tolower($1)=="content-length:"{v=$2} END{gsub(/\r/,"",v); print v+0}' || true)
       total_bytes=$(( total_bytes + ${cl:-0} ))
     done
     detail "Downloading ${#suffixes[@]} part(s) in parallel ...$([ -n "$MIRROR_BASE" ] && echo " (mirror first, GitHub backup)")"
@@ -290,8 +300,8 @@ Please try again later, or use the manual (oras) install in the README."
 
 install_maps() {
   [ "$WANT_MAPS" = 1 ] || { detail "Skipping map paks (--no-maps)."; return 0; }
-  local pakdir; pakdir=$(find "$INSTALL_DIR/$APP" -type d -path '*/Content/Paks' 2>/dev/null | head -1)
-  [ -n "$pakdir" ] || pakdir=$(find "$INSTALL_DIR" -type d -path '*/Content/Paks' 2>/dev/null | head -1)
+  local pakdir; pakdir=$(find "$INSTALL_DIR/$APP" -type d -path '*/Content/Paks' 2>/dev/null | head -1 || true)
+  [ -n "$pakdir" ] || pakdir=$(find "$INSTALL_DIR" -type d -path '*/Content/Paks' 2>/dev/null | head -1 || true)
   [ -n "$pakdir" ] || { warn "Couldn't find the app's Content/Paks dir - skipping maps."; return 0; }
 
   phase "Downloading maps"; detail "Fetching the full map set ($MAPS_TAG) ..."
@@ -299,32 +309,45 @@ install_maps() {
     || { warn "Couldn't reach the maps release - skipping."; return 0; }
 
   local sums="" sums_url
-  sums_url=$(printf '%s' "$json" | grep -oE '"browser_download_url": *"[^"]*(checksums|md5)[^"]*"' | sed -E 's/.*"(https[^"]+)".*/\1/' | head -1)
+  sums_url=$(printf '%s' "$json" | grep -oE '"browser_download_url": *"[^"]*(checksums|md5)[^"]*"' | sed -E 's/.*"(https[^"]+)".*/\1/' | head -1 || true)   # no sums asset -> grep exits 1; under pipefail + set -e that aborted the installer
   [ -n "$sums_url" ] && sums=$(curl -fsSL "$sums_url" 2>/dev/null || true)
 
-  local urls; urls=$(printf '%s' "$json" | grep -oE '"browser_download_url": *"[^"]*\.pak"' | sed -E 's/.*"(https[^"]+)".*/\1/')
+  # "<size>\t<url>" per .pak. The asset's "size" precedes its browser_download_url in the API
+  # JSON (pretty or minified), so tokenise both keys in order and pair them up. The size lets
+  # us tell a complete pak from a partial one left by an interrupted run (the maps releases
+  # ship no checksum file, so size is the only integrity signal we have).
+  local urls; urls=$(printf '%s' "$json" | grep -oE '"(size|browser_download_url)": *("[^"]*"|[0-9]+)' \
+    | awk '{ v=$0; sub(/^"[a-z_]+": */, "", v); gsub(/"/, "", v) }
+           /^"size"/ { sz=v; next }
+           v ~ /\.pak$/ { print sz "\t" v; sz="" }' || true)
   [ -n "$urls" ] || { warn "No .pak assets found in $MAPS_TAG - skipping."; return 0; }
 
   local total par="${UT_MAP_PAR:-6}"; total=$(printf '%s\n' "$urls" | grep -c . || true)
+  local mfails="$INSTALL_DIR/.map-failures"; rm -f "$mfails"
   detail "Downloading $total map pak(s) (parallel x$par) ..."
-  # bounded-parallel: each worker fetches one pak, verifies md5, self-cleans a bad file so a
-  # re-run re-fetches it. md5of + $sums/$pakdir/is_detail are inherited by the subshells.
+  # bounded-parallel: each worker fetches one pak to <name>.part, checks its size (and md5 if
+  # the release ships sums), then renames it into place - so a killed run never leaves a
+  # partial pak under the real name. md5of/_fsize + $sums/$pakdir/is_detail are inherited.
   start_key_watcher
-  local mpids=() cnt=0 p launched=0
+  local mpids=() cnt=0 p launched=0 want u
   prog 0 "0 / $total maps"
-  while IFS= read -r u; do
+  while IFS=$'\t' read -r want u; do
     [ -n "$u" ] || continue
     (
       m_name=$(basename "$u"); m_dest="$pakdir/$m_name"
-      if [ -s "$m_dest" ]; then detail "$m_name (have it)"; exit 0; fi
-      if ! curl -fL --retry 3 --retry-delay 2 -C - -o "$m_dest" "$u" >/dev/null 2>&1; then
-        detail "failed: $m_name (skipping)"; rm -f "$m_dest"; exit 0; fi
+      if [ -n "$want" ]; then [ "$(_fsize "$m_dest")" = "$want" ] && { detail "$m_name (have it)"; exit 0; }
+      elif [ -s "$m_dest" ]; then detail "$m_name (have it)"; exit 0; fi
+      rm -f "$m_dest.part"
+      if ! curl -fL --retry 3 --retry-delay 2 -o "$m_dest.part" "$u" >/dev/null 2>&1 \
+         || { [ -n "$want" ] && [ "$(_fsize "$m_dest.part")" != "$want" ]; }; then
+        detail "failed: $m_name (skipping)"; rm -f "$m_dest.part"; echo "$m_name" >> "$mfails"; exit 0; fi
       if [ -n "$sums" ]; then
-        m_want=$(printf '%s\n' "$sums" | grep -F "$m_name" | awk '{print $1}' | head -1)
-        if [ -n "$m_want" ]; then m_got=$(md5of "$m_dest")
-          [ "$m_want" = "$m_got" ] || { detail "md5 mismatch: $m_name (skipping)"; rm -f "$m_dest"; exit 0; }
+        m_want=$(printf '%s\n' "$sums" | grep -F "$m_name" | awk '{print $1}' | head -1 || true)
+        if [ -n "$m_want" ]; then m_got=$(md5of "$m_dest.part")
+          [ "$m_want" = "$m_got" ] || { detail "md5 mismatch: $m_name (skipping)"; rm -f "$m_dest.part"; echo "$m_name" >> "$mfails"; exit 0; }
         fi
       fi
+      mv -f "$m_dest.part" "$m_dest"
       detail "+ $m_name"
     ) &
     mpids+=("$!"); cnt=$((cnt+1)); launched=$((launched+1))
@@ -332,9 +355,13 @@ install_maps() {
   done <<EOF
 $urls
 EOF
-  for p in "${mpids[@]}"; do wait "$p"; done
+  for p in ${mpids[@]+"${mpids[@]}"}; do wait "$p"; done   # bash 3.2 + set -u: a bare "${a[@]}" on an empty array is "unbound"
   stop_key_watcher
   prog 100 "$total / $total maps"; end_phase
+  if [ -s "$mfails" ]; then
+    warn "$(grep -c . "$mfails" || true) map pak(s) failed to download - re-run to retry: $(tr '\n' ' ' < "$mfails")"
+    rm -f "$mfails"
+  fi
   ok "Map set installed to $pakdir"
 }
 
@@ -365,4 +392,4 @@ echo
 say "Launching ..."
 open "$INSTALL_DIR/$APP"
 echo
-[ -e /dev/tty ] && { printf 'Done. Press Return to close this window.' >/dev/tty; read -r _ </dev/tty || true; }
+{ : </dev/tty; } 2>/dev/null && { printf 'Done. Press Return to close this window.' >/dev/tty; read -r _ </dev/tty || true; }

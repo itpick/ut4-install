@@ -52,8 +52,12 @@ while IFS= read -r name; do
   [ -n "$name" ] || continue
   url=$(GH "$API/releases/$src_rid/assets?per_page=100" | jq -r --arg n "$name" '.[]|select(.name==$n)|.url')
   say "  fetch $name"
-  curl -sL -H "Authorization: token $TOKEN" -H "Accept: application/octet-stream" -o "$WORK/$name" "$url"
-  [ -s "$WORK/$name" ] || { echo "  X download empty: $name"; fail=1; continue; }
+  # -f + exit status: without them an HTTP error body (bad token, rate limit) or a transfer cut
+  # off mid-file was non-empty, passed the -s test, and got uploaded over the stable asset.
+  if ! curl -fsSL -H "Authorization: token $TOKEN" -H "Accept: application/octet-stream" -o "$WORK/$name" "$url" \
+     || [ ! -s "$WORK/$name" ]; then
+    echo "  X download failed: $name"; rm -f "$WORK/$name"; fail=1; continue
+  fi
   # delete stale destination asset of the same name
   old=$(GH "$API/releases/$dst_rid/assets?per_page=100" | jq -r --arg n "$name" '.[]|select(.name==$n)|.id')
   [ -n "$old" ] && GH -X DELETE "$API/releases/assets/$old" >/dev/null
@@ -71,6 +75,17 @@ while IFS= read -r name; do
 done <<EOF
 $names
 EOF
+
+# Drop split parts on stable that the promoted build doesn't have (a smaller build has fewer
+# parts). The installers probe part-aa, -ab, ... until the first gap, so leftover higher parts
+# from the previous stable build would be appended to the new archive and corrupt it.
+if [ "$fail" = 0 ]; then
+  GH "$API/releases/$dst_rid/assets?per_page=100" | jq -r '.[] | select(.name|test("\\.part-[a-z]{2}$")) | "\(.id) \(.name)"' |
+  while read -r aid aname; do
+    printf '%s\n' "$names" | grep -qxF "$aname" && continue
+    GH -X DELETE "$API/releases/assets/$aid" >/dev/null && say "  removed stale $aname"
+  done
+fi
 
 if [ "$fail" = 0 ]; then
   say "DONE: $DST_TAG now serves the $SRC_CH build. Installer default (stable) will pick it up."

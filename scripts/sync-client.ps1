@@ -150,13 +150,14 @@ if ($need.Count -eq 0) {
   # the existing corrupt-download retry AND the mirror-miss fallback: a mirror missing some
   # blocks (lazy-seeded CDN, partial rsync, unreachable) degrades to plain GitHub for just the
   # blocks it didn't have, instead of failing the whole sync.
-  $bad = @($blist | Where-Object { -not (Block-Valid (Join-Path $Cache $_) $_) })
+  # only re-check what was just downloaded: everything else was validated in $missing above
+  $bad = @($missing | Where-Object { -not (Block-Valid (Join-Path $Cache $_) $_) })
   if ($bad.Count -gt 0) {
     if ($firstBase -ne $DlBase) { Detail "some blocks missing on the mirror - falling back to GitHub ..." }
     else { Detail "re-fetching incomplete/corrupt blocks ..." }
     Fetch-Blocks $bad $DlBase $blist.Count ($blist.Count - $bad.Count)
+    foreach ($b in $bad) { if (-not (Block-Valid (Join-Path $Cache $b) $b)) { throw "block bad/missing: $b (re-run to resume)" } }
   }
-  foreach ($b in $blist) { if (-not (Block-Valid (Join-Path $Cache $b) $b)) { throw "block bad/missing: $b (re-run to resume)" } }
 
   # 5) assemble each file from its blocks (in order) and verify sha256
   Phase "Verifying files"
@@ -171,7 +172,13 @@ if ($need.Count -eq 0) {
     try { foreach ($b in $f.blocks) { if ($b -eq "" -or $b -eq "-") { continue }; $in = [System.IO.File]::OpenRead((Join-Path $Cache $b)); try { $in.CopyTo($o) } finally { $in.Close() } } }
     finally { $o.Close() }
     $got = (Get-FileHash -Algorithm SHA256 -Path $tmp).Hash.ToLower()
-    if ($got -ne $f.sha256.ToLower()) { Remove-Item $tmp -Force -ErrorAction SilentlyContinue; throw ("sha mismatch: {0}" -f $f.path) }
+    if ($got -ne $f.sha256.ToLower()) {
+      Remove-Item $tmp -Force -ErrorAction SilentlyContinue
+      # .part-* blocks can't be checked by name, so a bad one would be reused on every run:
+      # drop this file's blocks so the next run re-fetches them.
+      foreach ($b in $f.blocks) { if ($b -ne "" -and $b -ne "-") { Remove-Item (Join-Path $Cache $b) -Force -ErrorAction SilentlyContinue } }
+      throw ("sha mismatch: {0}" -f $f.path)
+    }
     Move-Item -Force $tmp $target
   }
   Detail ("assembled + verified {0} files" -f $need.Count)
