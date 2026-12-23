@@ -13,15 +13,15 @@ Unofficial port of **Unreal Tournament (2017)** from Unreal Engine 4.15 to **Unr
 
 ## 📊 Current status
 
-What actually works from a **binary install** right now — updated as builds ship. Found something? [Open an issue](https://github.com/itpick/ut4-install/issues).
+What actually works from a **binary install** right now — updated as builds ship. Found something? [Open an issue](https://github.com/ut4-hub/ut4-install/issues).
 
 ### Clients
 
 | Platform | One-line install | Status | Notes |
 |---|---|---|---|
-| **Linux** | `curl -fsSL https://itpick.github.io/ut4-install/install.sh \| bash` | ✅ Working | Installs, launches, renders, signs in. |
-| **macOS** (Universal) | `curl -fsSL https://itpick.github.io/ut4-install/install.command \| bash` | ✅ Working | Universal (Intel + Apple Silicon); renders + auto-login verified. Release re-uploaded and **verified** (download-back + `zstd -t`); the installer also self-heals corrupt/partial downloads (content-addressed block integrity) + fetches client parts **and** map paks in parallel. |
-| **Windows** (Win64) | `irm https://itpick.github.io/ut4-install/install.ps1 \| iex` | ✅ Working | Full rebuild shipped (verified-good `bpHW_WeaponBar`); the corrupt-cook crash — [#24](https://github.com/itpick/ut4-install/issues/24) — is fixed. The old release archive was made from an incomplete cook (~2.5 GB vs the correct ~7 GB); re-run the installer to pull the fixed build. |
+| **Linux** | `curl -fsSL https://ut4-hub.github.io/ut4-install/install.sh \| bash` | ✅ Working | Installs, launches, renders, signs in. |
+| **macOS** (Universal) | `curl -fsSL https://ut4-hub.github.io/ut4-install/install.command \| bash` | ✅ Working | Universal (Intel + Apple Silicon); renders + auto-login verified. Release re-uploaded and **verified** (download-back + `zstd -t`); the installer also self-heals corrupt/partial downloads (content-addressed block integrity) + fetches client parts **and** map paks in parallel. |
+| **Windows** (Win64) | `irm https://ut4-hub.github.io/ut4-install/install.ps1 \| iex` | ✅ Working | Full rebuild shipped (verified-good `bpHW_WeaponBar`); the corrupt-cook crash — [#24](https://github.com/ut4-hub/ut4-install/issues/24) — is fixed. The old release archive was made from an incomplete cook (~2.5 GB vs the correct ~7 GB); re-run the installer to pull the fixed build. |
 
 ### Test maps / modes
 
@@ -32,10 +32,10 @@ Current playtest state of the stock content. **✅** good · **🟡** playable w
 | DM-Chill · DM-Outpost23 · DM-BioTower | Deathmatch | ✅ | Verified: HUD, bots, weapons, pickups. |
 | CTF-Face · CTF-TitanPass | CTF | ✅ | Verified: flags, teams, scoring. |
 | FR-Fort | Blitz (FlagRun) | ✅ | Verified end-to-end. |
-| FR-MeltDown | Blitz (FlagRun) | 🟡 | Glass + floors corrected; bots die when the 15s countdown ends — [#20](https://github.com/itpick/ut4-install/issues/20). |
-| (one CTF-style map) | CTF | 🟡 | Bots ride jump pads instead of grabbing the flag — map navmesh, [#21](https://github.com/itpick/ut4-install/issues/21). |
-| Siege maps | Siege | ❌ | No bots/monsters spawn — [#18](https://github.com/itpick/ut4-install/issues/18); monster textures missing — [#19](https://github.com/itpick/ut4-install/issues/19). |
-| TUT-* (Basic Training) | Training | 🟡 | "Lighting needs to be rebuilt" — [#15](https://github.com/itpick/ut4-install/issues/15). Windows crash — [#24](https://github.com/itpick/ut4-install/issues/24) — **fixed** in the current Win64 build. |
+| FR-MeltDown | Blitz (FlagRun) | 🟡 | Glass + floors corrected; bots die when the 15s countdown ends — [#20](https://github.com/ut4-hub/ut4-install/issues/20). |
+| (one CTF-style map) | CTF | 🟡 | Bots ride jump pads instead of grabbing the flag — map navmesh, [#21](https://github.com/ut4-hub/ut4-install/issues/21). |
+| Siege maps | Siege | ❌ | No bots/monsters spawn — [#18](https://github.com/ut4-hub/ut4-install/issues/18); monster textures missing — [#19](https://github.com/ut4-hub/ut4-install/issues/19). |
+| TUT-* (Basic Training) | Training | 🟡 | "Lighting needs to be rebuilt" — [#15](https://github.com/ut4-hub/ut4-install/issues/15). Windows crash — [#24](https://github.com/ut4-hub/ut4-install/issues/24) — **fixed** in the current Win64 build. |
 
 ### Known bugs & fix status
 
@@ -43,24 +43,24 @@ Current playtest state of the stock content. **✅** good · **🟡** playable w
 
 | Bug | Area | Fix status |
 |---|---|---|
-| Weapon auto-switch broken — empty-ammo, ammo-pickup, `:loaded` gives wrong weapon — [#16](https://github.com/itpick/ut4-install/issues/16) | Weapons | 🟢 Ships next build (merged `6a11dc0`, compiles clean) |
-| FlagRun crash — Redeemer explosion at flag capture — [#17](https://github.com/itpick/ut4-install/issues/17) | Blitz | 🟢 Ships next build (null-guards merged, compiles clean) |
-| Siege — no bots/monsters spawn — [#18](https://github.com/itpick/ut4-install/issues/18) | Siege | 🟢 Ships next build (cook fix merged; needs a recook) |
-| Team-switch crash — modulo div-by-zero in `ServerSwitchTeam` — [#30](https://github.com/itpick/ut4-install/issues/30) | Team modes | 🟢 Ships next build (fix `56a7701`, built + playtested) |
-| Loot-crate / chest screen null-deref crash — [#28](https://github.com/itpick/ut4-install/issues/28) | UI | 🟢 Ships next build (fix `3a9d26e`, built + playtested) |
-| Client hardening — GameViewport null-guards · resilient CVar lookup · minimap perf — [#27](https://github.com/itpick/ut4-install/issues/27) · [#26](https://github.com/itpick/ut4-install/issues/26) · [#29](https://github.com/itpick/ut4-install/issues/29) | Client | 🟢 Ships next build (`ca30ad5`/`eea5309`/`1a3a352`, built + playtested) |
-| Windows Basic Training crash — corrupt `bpHW_WeaponBar` — [#24](https://github.com/itpick/ut4-install/issues/24) | Windows / cook | 🟢 Fixed — full Win64 rebuild shipped (verified-good asset; old archive was an incomplete cook) |
-| FR-MeltDown — bots die after the countdown — [#20](https://github.com/itpick/ut4-install/issues/20) | Map | 🔴 Open — editor pass on spawns / kill volumes |
-| Bots ignore flag, ride jump pads — [#21](https://github.com/itpick/ut4-install/issues/21) | Map | 🔴 Open — map navmesh rebuild |
-| Siege monster textures missing — [#19](https://github.com/itpick/ut4-install/issues/19) | Content | 🔴 Open — per-asset triage |
-| Blitz doesn't filter energy packs — [#22](https://github.com/itpick/ut4-install/issues/22) | Blitz | 🔴 Open — needs editor repro |
-| Training "lighting needs rebuilt" — [#15](https://github.com/itpick/ut4-install/issues/15) | Content | 🔴 Open — GPU Lightmass rebake |
+| Weapon auto-switch broken — empty-ammo, ammo-pickup, `:loaded` gives wrong weapon — [#16](https://github.com/ut4-hub/ut4-install/issues/16) | Weapons | 🟢 Ships next build (merged `6a11dc0`, compiles clean) |
+| FlagRun crash — Redeemer explosion at flag capture — [#17](https://github.com/ut4-hub/ut4-install/issues/17) | Blitz | 🟢 Ships next build (null-guards merged, compiles clean) |
+| Siege — no bots/monsters spawn — [#18](https://github.com/ut4-hub/ut4-install/issues/18) | Siege | 🟢 Ships next build (cook fix merged; needs a recook) |
+| Team-switch crash — modulo div-by-zero in `ServerSwitchTeam` — [#30](https://github.com/ut4-hub/ut4-install/issues/30) | Team modes | 🟢 Ships next build (fix `56a7701`, built + playtested) |
+| Loot-crate / chest screen null-deref crash — [#28](https://github.com/ut4-hub/ut4-install/issues/28) | UI | 🟢 Ships next build (fix `3a9d26e`, built + playtested) |
+| Client hardening — GameViewport null-guards · resilient CVar lookup · minimap perf — [#27](https://github.com/ut4-hub/ut4-install/issues/27) · [#26](https://github.com/ut4-hub/ut4-install/issues/26) · [#29](https://github.com/ut4-hub/ut4-install/issues/29) | Client | 🟢 Ships next build (`ca30ad5`/`eea5309`/`1a3a352`, built + playtested) |
+| Windows Basic Training crash — corrupt `bpHW_WeaponBar` — [#24](https://github.com/ut4-hub/ut4-install/issues/24) | Windows / cook | 🟢 Fixed — full Win64 rebuild shipped (verified-good asset; old archive was an incomplete cook) |
+| FR-MeltDown — bots die after the countdown — [#20](https://github.com/ut4-hub/ut4-install/issues/20) | Map | 🔴 Open — editor pass on spawns / kill volumes |
+| Bots ignore flag, ride jump pads — [#21](https://github.com/ut4-hub/ut4-install/issues/21) | Map | 🔴 Open — map navmesh rebuild |
+| Siege monster textures missing — [#19](https://github.com/ut4-hub/ut4-install/issues/19) | Content | 🔴 Open — per-asset triage |
+| Blitz doesn't filter energy packs — [#22](https://github.com/ut4-hub/ut4-install/issues/22) | Blitz | 🔴 Open — needs editor repro |
+| Training "lighting needs rebuilt" — [#15](https://github.com/ut4-hub/ut4-install/issues/15) | Content | 🔴 Open — GPU Lightmass rebake |
 
 ---
 
 ## ▶ Easiest install — one click, auto-detects your OS
 
-**→ [itpick.github.io/ut4-install](https://itpick.github.io/ut4-install/)**
+**→ [ut4-hub.github.io/ut4-install](https://ut4-hub.github.io/ut4-install/)**
 
 Open that page and press the big download button — it detects your OS and hands you a
 one-click installer that downloads the game **and the full ~40-map set**, verifies it,
@@ -73,13 +73,13 @@ Gatekeeper or Windows SmartScreen. Paste one line:
 
 ```bash
 # macOS  (recommended — avoids Gatekeeper)
-curl -fsSL https://itpick.github.io/ut4-install/install.command | bash
+curl -fsSL https://ut4-hub.github.io/ut4-install/install.command | bash
 # Linux
-curl -fsSL https://itpick.github.io/ut4-install/install.sh | bash
+curl -fsSL https://ut4-hub.github.io/ut4-install/install.sh | bash
 ```
 ```powershell
 # Windows (PowerShell) — recommended, avoids SmartScreen
-irm https://itpick.github.io/ut4-install/install.ps1 | iex
+irm https://ut4-hub.github.io/ut4-install/install.ps1 | iex
 ```
 
 > **macOS Gatekeeper note.** If you download the `install.command` *file* instead of using
@@ -103,12 +103,12 @@ promoted. To ride the latest **nightly** dev build instead (newer fixes, may be 
 
 ```bash
 # macOS / Linux
-curl -fsSL https://itpick.github.io/ut4-install/install.command | bash -s -- --nightly
-curl -fsSL https://itpick.github.io/ut4-install/install.sh      | bash -s -- --nightly
+curl -fsSL https://ut4-hub.github.io/ut4-install/install.command | bash -s -- --nightly
+curl -fsSL https://ut4-hub.github.io/ut4-install/install.sh      | bash -s -- --nightly
 ```
 ```powershell
 # Windows
-& ([scriptblock]::Create((irm https://itpick.github.io/ut4-install/install.ps1))) -Nightly
+& ([scriptblock]::Create((irm https://ut4-hub.github.io/ut4-install/install.ps1))) -Nightly
 ```
 
 Or set `UT_CHANNEL=nightly` in the environment. Re-running the installer on the other
@@ -120,19 +120,19 @@ promote a tested nightly with `scripts/promote-to-stable.sh <mac|linux|win64>`.
 
 All three installers already download in parallel: split client-archive parts, content-
 addressed store blocks, and the ~40 map paks (`UT_MAP_PAR`, default 6 concurrent) all fetch
-concurrently, with per-file resume + integrity verification (see [#23](https://github.com/itpick/ut4-install/issues/23)).
+concurrently, with per-file resume + integrity verification (see [#23](https://github.com/ut4-hub/ut4-install/issues/23)).
 
 For the other half of #23 — self-hosting the main download with GitHub as a backup — every
 installer and sync script supports an optional mirror, off by default:
 
 ```bash
 # macOS / Linux
-UT_MIRROR_BASE=https://mirror.example.com curl -fsSL https://itpick.github.io/ut4-install/install.sh | bash
+UT_MIRROR_BASE=https://mirror.example.com curl -fsSL https://ut4-hub.github.io/ut4-install/install.sh | bash
 ```
 ```powershell
 # Windows
 $env:UT_MIRROR_BASE = "https://mirror.example.com"
-irm https://itpick.github.io/ut4-install/install.ps1 | iex
+irm https://ut4-hub.github.io/ut4-install/install.ps1 | iex
 ```
 
 When set, every download (client-archive parts, the manifest, and every content-addressed
@@ -149,11 +149,11 @@ installer change — this wiring is ready for whenever one exists.
 
 Client builds are published as OCI artifacts on **GitHub Container Registry** (no per-file
 size limit), and individual maps are published as downloadable paks on the
-[Releases](https://github.com/itpick/ut4-install/releases) page. Source lives in
+[Releases](https://github.com/ut4-hub/ut4-install/releases) page. Source lives in
 [itpick/UnrealTournament](https://github.com/itpick/UnrealTournament/tree/main) on the `main`
 branch; the engine fork is [itpick/UnrealEngine](https://github.com/itpick/UnrealEngine).
 
-> 🐛 **Found a bug, or want a feature?** Please **[open an issue](https://github.com/itpick/ut4-install/issues)**
+> 🐛 **Found a bug, or want a feature?** Please **[open an issue](https://github.com/ut4-hub/ut4-install/issues)**
 > on this repo — bug reports and feature requests are welcome and are how things get fixed and prioritized.
 
 📋 **What's changed since the UE4.15 port?** See the **[CHANGELOG](CHANGELOG.md)** — the bugs fixed and features added on the way to UE5.8.
@@ -200,7 +200,7 @@ settings so we can tune for your hardware.
 
 # Advanced / manual install
 
-> Most people should use the **[one-click installer](https://itpick.github.io/ut4-install/)**
+> Most people should use the **[one-click installer](https://ut4-hub.github.io/ut4-install/)**
 > above. Everything from here down is the manual route — pulling the client with `oras`,
 > hosting downloadable maps, and running your own server or hub.
 
@@ -216,9 +216,9 @@ packages). The editor is only needed to open/edit content; to just play, use the
 | macOS client (Universal — Intel + Apple Silicon) | 14 GB (≈16 GB extracted) | [`ghcr.io/itpick/ut4-install:mac-5.8`](https://github.com/users/itpick/packages/container/package/ut4-install) |
 | Windows client (Win64) | ~7.7 GB (≈10 GB extracted) | [`ghcr.io/itpick/ut4-install:win64-5.8`](https://github.com/users/itpick/packages/container/package/ut4-install) |
 | Dedicated server / hub (Linux) | ~2 GB | [`ghcr.io/itpick/ut4-install:server-linux-5.8`](https://github.com/users/itpick/packages/container/package/ut4-install) |
-| Per-map paks (Linux) | ~2.3 GB total (40 maps) | [Release `maps-linux-v1`](https://github.com/itpick/ut4-install/releases/tag/maps-linux-v1) |
-| Per-map paks (macOS) | ~2 GB total (40 maps) | [Release `maps-mac-v1`](https://github.com/itpick/ut4-install/releases/tag/maps-mac-v1) |
-| Per-map paks (Windows) | ~2.4 GB total (40 maps) | [Release `maps-win-v1`](https://github.com/itpick/ut4-install/releases/tag/maps-win-v1) |
+| Per-map paks (Linux) | ~2.3 GB total (40 maps) | [Release `maps-linux-v1`](https://github.com/ut4-hub/ut4-install/releases/tag/maps-linux-v1) |
+| Per-map paks (macOS) | ~2 GB total (40 maps) | [Release `maps-mac-v1`](https://github.com/ut4-hub/ut4-install/releases/tag/maps-mac-v1) |
+| Per-map paks (Windows) | ~2.4 GB total (40 maps) | [Release `maps-win-v1`](https://github.com/ut4-hub/ut4-install/releases/tag/maps-win-v1) |
 
 The **dedicated server / hub** package is a single Linux server build; whether it runs as a
 lobby **hub** or a single **dedicated match** is just the launch command (see below).
@@ -406,15 +406,15 @@ anything to play the standard rotation. Hubs can also advertise **extra** maps t
 does not have; when you join, the client fetches the map's pak over HTTPS, verifies its MD5,
 mounts it and loads in — no manual install.
 
-The per-map paks are hosted on the [`maps-linux-v1`](https://github.com/itpick/ut4-install/releases/tag/maps-linux-v1),
-[`maps-mac-v1`](https://github.com/itpick/ut4-install/releases/tag/maps-mac-v1) and
-[`maps-win-v1`](https://github.com/itpick/ut4-install/releases/tag/maps-win-v1) releases
+The per-map paks are hosted on the [`maps-linux-v1`](https://github.com/ut4-hub/ut4-install/releases/tag/maps-linux-v1),
+[`maps-mac-v1`](https://github.com/ut4-hub/ut4-install/releases/tag/maps-mac-v1) and
+[`maps-win-v1`](https://github.com/ut4-hub/ut4-install/releases/tag/maps-win-v1) releases
 (one per platform). To advertise one from your own hub, add a redirect (the MD5 is the
 release asset's checksum):
 
 ```ini
 [OnlineSubsystemUT]
-+RedirectReferences=(PackageName="DM-Chill",PackageURLProtocol="https",PackageURL="https://github.com/itpick/ut4-install/releases/download/maps-linux-v1/DM-Chill-LinuxNoEditor.pak",PackageChecksum="<md5>")
++RedirectReferences=(PackageName="DM-Chill",PackageURLProtocol="https",PackageURL="https://github.com/ut4-hub/ut4-install/releases/download/maps-linux-v1/DM-Chill-LinuxNoEditor.pak",PackageChecksum="<md5>")
 ```
 
 Because paks are per platform, a mixed Linux/macOS lobby needs both a `-LinuxNoEditor.pak`

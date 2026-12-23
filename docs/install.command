@@ -4,7 +4,7 @@
 #
 # Works either way:
 #   Double-click this file in Finder.
-#   curl -fsSL https://itpick.github.io/ut4-install/install.command | bash
+#   curl -fsSL https://ut4-hub.github.io/ut4-install/install.command | bash
 #
 # Downloads the macOS client (single tarball or split <2 GB parts) + the full
 # map set, clears quarantine, re-signs the app UNSANDBOXED (the sandbox breaks
@@ -18,7 +18,7 @@ set -euo pipefail
 # -- config -----------------------------------------------------------------
 # TODO(url): point DOWNLOAD_BASE at the GitHub Release that hosts the CLIENT.
 # Once the macOS client is split + uploaded, this should be the release asset
-# base, e.g.  https://github.com/itpick/ut4-install/releases/download/client-mac-5.8
+# base, e.g.  https://github.com/ut4-hub/ut4-install/releases/download/client-mac-5.8
 # Expected asset names:
 #     ut4-client-mac.tar.zst              (single file, if not split)
 #     ut4-client-mac.tar.zst.part-aa      ut4-client-mac.tar.zst.part-ab  ...
@@ -28,11 +28,11 @@ DOWNLOAD_BASE="${DOWNLOAD_BASE:-}"
 CLIENT_PREFIX="client-mac-"       # release tags for macOS client builds
 ARCHIVE="ut4-client-mac.tar.zst"
 MAPS_TAG="maps-mac-v1"            # map paks are shared across channels
-REPO="itpick/ut4-install"
+REPO="ut4-hub/ut4-install"
 # Optional self-hosted mirror (CDN/origin), tried before GitHub - GitHub remains the
 # backup / source of truth (#23). Off by default: empty = zero behavior change. Its
 # layout must mirror GitHub Releases exactly: $UT_MIRROR_BASE/<tag>/<asset>, e.g. a
-# rsync/rclone mirror of https://github.com/itpick/ut4-install/releases/download/.
+# rsync/rclone mirror of https://github.com/ut4-hub/ut4-install/releases/download/.
 MIRROR_BASE="${UT_MIRROR_BASE:-}"
 INSTALL_DIR="${INSTALL_DIR:-$HOME/UnrealTournament58}"
 APP="UnrealTournament.app"

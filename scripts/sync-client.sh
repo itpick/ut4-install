@@ -10,7 +10,7 @@
 # Needs: curl, awk, sort, comm, and sha256sum OR shasum.
 set -u
 PLAT="${1:?platform}"; BUILD_TAG="${2:?build_tag}"; DEST="${3:?install_dir}"
-REPO="${UT_REPO:-itpick/ut4-install}"
+REPO="${UT_REPO:-ut4-hub/ut4-install}"
 STORE_TAG="client-${PLAT}-store"
 DLBASE="https://github.com/$REPO/releases/download"
 PAR="${UT_PAR:-6}"

@@ -7,7 +7,7 @@ param([string]$Platform, [string]$BuildTag, [string]$InstallDir)
 # Parses the tab-separated manifest.tsv (no ConvertFrom-Json). Runs in-process
 # (invoked by install.ps1 via ScriptBlock) or standalone.
 $ErrorActionPreference = "Stop"
-$Repo     = if ($env:UT_REPO) { $env:UT_REPO } else { "itpick/ut4-install" }
+$Repo     = if ($env:UT_REPO) { $env:UT_REPO } else { "ut4-hub/ut4-install" }
 $StoreTag = "client-$Platform-store"
 $DlBase   = "https://github.com/$Repo/releases/download"
 $Par      = if ($env:UT_PAR) { [int]$env:UT_PAR } else { 6 }

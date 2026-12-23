@@ -166,7 +166,7 @@
 <body>
 <div class="wrap">
 
-  <a class="ghlink" href="https://github.com/itpick/ut4-install" target="_blank" rel="noopener" aria-label="View on GitHub" title="View on GitHub">
+  <a class="ghlink" href="https://github.com/ut4-hub/ut4-install" target="_blank" rel="noopener" aria-label="View on GitHub" title="View on GitHub">
     <svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path fill="currentColor" fill-rule="evenodd" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0016 8c0-4.42-3.58-8-8-8z"></path></svg>
   </a>
 
@@ -218,7 +218,7 @@
       <span class="pill">Windows · macOS (Universal) · Linux</span>
       <span class="pill">Deathmatch · CTF · Blitz</span>
       <span class="pill">~40 maps included</span>
-      <span class="pill"><a href="https://github.com/itpick/ut4-install/blob/main/CHANGELOG.md" style="text-decoration:none">What's changed → CHANGELOG</a></span>
+      <span class="pill"><a href="https://github.com/ut4-hub/ut4-install/blob/main/CHANGELOG.md" style="text-decoration:none">What's changed → CHANGELOG</a></span>
     </div>
   </section>
 
@@ -230,16 +230,16 @@
       <h3>Run the installer from a terminal</h3>
       <p>Same thing the button does (auto-detects the split client parts and pulls every map). Add <code>--no-maps</code> to skip the map paks:</p>
       <pre><code># Linux
-curl -fsSL https://itpick.github.io/ut4-install/install.sh | bash
+curl -fsSL https://ut4-hub.github.io/ut4-install/install.sh | bash
 
 # macOS
-curl -fsSL https://itpick.github.io/ut4-install/install.command | bash
+curl -fsSL https://ut4-hub.github.io/ut4-install/install.command | bash
 
 # Windows (PowerShell)
-irm https://itpick.github.io/ut4-install/install.ps1 | iex
+irm https://ut4-hub.github.io/ut4-install/install.ps1 | iex
 
 # skip the ~40 map paks:
-curl -fsSL https://itpick.github.io/ut4-install/install.sh | bash -s -- --no-maps</code></pre>
+curl -fsSL https://ut4-hub.github.io/ut4-install/install.sh | bash -s -- --no-maps</code></pre>
 
       <h3>Manual download with <code>oras</code></h3>
       <p>The client is also published as an OCI artifact on GitHub Container Registry. Install <a href="https://oras.land/docs/installation">oras</a>, then:</p>
@@ -272,7 +272,7 @@ tar --zstd -xf ut4-client-win64.tar.zst
         <strong>macOS mouse-look note:</strong> the client must be signed <strong>without</strong> the app sandbox, or continuous mouse-look dies in matches (you can move &amp; fire, but the view won't turn). The <code>codesign … --identifier com.itpick.UnrealTournament58</code> line above re-signs it unsandboxed — that's exactly what the one-click installer does. Do <em>not</em> add an <code>--entitlements</code> file containing <code>app-sandbox</code>.
       </div>
 
-      <p>Full docs — signing in, running your own hub, ports, downloadable maps — are in the <a href="https://github.com/itpick/ut4-install#readme">README</a>.</p>
+      <p>Full docs — signing in, running your own hub, ports, downloadable maps — are in the <a href="https://github.com/ut4-hub/ut4-install#readme">README</a>.</p>
     </div>
   </details>
 
@@ -297,16 +297,16 @@ const DOWNLOAD = {
   // site — so they're same-origin and download cleanly. Relative base:
   installerBase: ".",
   // Full site URL, used for the copy-paste one-liner commands.
-  site: "https://itpick.github.io/ut4-install",
+  site: "https://ut4-hub.github.io/ut4-install",
   // Fallback if you'd rather link straight to the Release page.
   // TODO(url): swap for the specific client release tag once it exists, e.g.
-  //   https://github.com/itpick/ut4-install/releases/tag/client-5.8
-  releasePage: "https://github.com/itpick/ut4-install/releases",
+  //   https://github.com/ut4-hub/ut4-install/releases/tag/client-5.8
+  releasePage: "https://github.com/ut4-hub/ut4-install/releases",
   os: {
     windows: {
       name: "Windows", installer: "install.ps1", recommend: "oneliner",
       size: "~7.7 GB download (≈10 GB installed) · client + all maps",
-      oneliner: "irm https://itpick.github.io/ut4-install/install.ps1 | iex",
+      oneliner: "irm https://ut4-hub.github.io/ut4-install/install.ps1 | iex",
       olLabelPrimary: "Paste this into PowerShell — nothing gets blocked:",
       secnote: '<strong>Heads-up:</strong> a downloaded <code>install.ps1</code> can be stopped by SmartScreen or the execution policy. The one-liner above avoids that (nothing is saved to disk). If you download the file instead, run it with <code>powershell -ExecutionPolicy Bypass -File install.ps1</code> — and pick <strong>More info → Run anyway</strong> if SmartScreen warns.',
       run: [
@@ -319,7 +319,7 @@ const DOWNLOAD = {
     macos: {
       name: "macOS", installer: "install.command", recommend: "oneliner",
       size: "14 GB download (≈16 GB installed) · Universal (Intel + Apple Silicon) · client + all maps",
-      oneliner: "curl -fsSL https://itpick.github.io/ut4-install/install.command | bash",
+      oneliner: "curl -fsSL https://ut4-hub.github.io/ut4-install/install.command | bash",
       olLabelPrimary: "Paste this into Terminal — nothing to unblock:",
       secnote: '<strong>Heads-up:</strong> macOS Gatekeeper blocks a downloaded installer script (<em>"Apple could not verify… Not Opened"</em>) — the app is signed ad-hoc, without a paid Apple notarization. The one-liner above avoids this completely (nothing is saved to disk). If you do download the file, approve it: <strong>right-click → Open</strong>, or <strong>System Settings → Privacy &amp; Security → Open Anyway</strong>, or first run <code>xattr -d com.apple.quarantine install.command</code>.',
       run: [
@@ -331,7 +331,7 @@ const DOWNLOAD = {
     linux: {
       name: "Linux", installer: "install.sh", recommend: "download",
       size: "8.6 GB download (≈16 GB installed) · client + all maps",
-      oneliner: "curl -fsSL https://itpick.github.io/ut4-install/install.sh | bash",
+      oneliner: "curl -fsSL https://ut4-hub.github.io/ut4-install/install.sh | bash",
       run: [
         'Open a terminal in your Downloads folder.',
         'Run: <code>bash install.sh</code>',

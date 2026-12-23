@@ -17,7 +17,7 @@ STAGE="${1:?staged_dir}"; PLAT="${2:?platform}"; BUILD="${3:?build_label}"
 # read from STAGE). Use it so manifest paths match where the installer writes them -
 # e.g. Linux wraps the client in LinuxNoEditor/, so pass PREFIX=LinuxNoEditor.
 PREFIX="${4:-}"
-REPO=itpick/ut4-install
+REPO=ut4-hub/ut4-install
 TOKEN="${UT_GH_TOKEN:-$(cat ~/.ghcr_token 2>/dev/null)}"
 [ -n "$TOKEN" ] || { echo "X no token (set UT_GH_TOKEN or ~/.ghcr_token)"; exit 1; }
 STORE_TAG="client-${PLAT}-store"

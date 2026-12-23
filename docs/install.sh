@@ -3,7 +3,7 @@
 # UT4 on Unreal Engine 5.8 - Linux installer
 #
 # Works either way:
-#   curl -fsSL https://itpick.github.io/ut4-install/install.sh | bash
+#   curl -fsSL https://ut4-hub.github.io/ut4-install/install.sh | bash
 #   bash install.sh                       # after downloading it
 #
 # Downloads the Linux client (single tarball or split <2 GB parts), the full
@@ -17,7 +17,7 @@ set -euo pipefail
 # -- config -----------------------------------------------------------------
 # TODO(url): point DOWNLOAD_BASE at the GitHub Release that hosts the CLIENT.
 # Once the Linux client is split + uploaded, this should be the release asset
-# base, e.g.  https://github.com/itpick/ut4-install/releases/download/client-linux-5.8
+# base, e.g.  https://github.com/ut4-hub/ut4-install/releases/download/client-linux-5.8
 # Expected asset names:
 #     ut4-client-linux.tar.zst              (single file, if not split)
 #     ut4-client-linux.tar.zst.part-aa      ut4-client-linux.tar.zst.part-ab  ...
@@ -27,11 +27,11 @@ DOWNLOAD_BASE="${DOWNLOAD_BASE:-}"
 CLIENT_PREFIX="client-linux-"     # release tags for Linux client builds
 ARCHIVE="ut4-client-linux.tar.zst"
 MAPS_TAG="maps-linux-v1"          # map paks are shared across channels
-REPO="itpick/ut4-install"
+REPO="ut4-hub/ut4-install"
 # Optional self-hosted mirror (CDN/origin), tried before GitHub - GitHub remains the
 # backup / source of truth (#23). Off by default: empty = zero behavior change. Its
 # layout must mirror GitHub Releases exactly: $UT_MIRROR_BASE/<tag>/<asset>, e.g. a
-# rsync/rclone mirror of https://github.com/itpick/ut4-install/releases/download/.
+# rsync/rclone mirror of https://github.com/ut4-hub/ut4-install/releases/download/.
 MIRROR_BASE="${UT_MIRROR_BASE:-}"
 INSTALL_DIR="${INSTALL_DIR:-$HOME/UnrealTournament58}"
 RUN_DIR="LinuxNoEditor"
@@ -143,7 +143,7 @@ resolve_download_base() {
 # Guard against a macOS user piping the Linux script by mistake.
 if [ "$(uname -s)" = "Darwin" ]; then
   die "This is the Linux installer. On macOS use:
-    curl -fsSL https://itpick.github.io/ut4-install/install.command | bash"
+    curl -fsSL https://ut4-hub.github.io/ut4-install/install.command | bash"
 fi
 
 command -v curl >/dev/null || die "curl is required but not found. Install it and re-run."

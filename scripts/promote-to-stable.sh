@@ -17,7 +17,7 @@
 set -u
 PLAT="${1:?usage: promote-to-stable.sh <mac|linux|win64> [source_channel]}"
 SRC_CH="${2:-nightly}"
-REPO="${UT_REPO:-itpick/ut4-install}"
+REPO="${UT_REPO:-ut4-hub/ut4-install}"
 TOKEN="${UT_GH_TOKEN:-$(cat ~/.ghcr_token 2>/dev/null)}"
 [ -n "$TOKEN" ] || { echo "X no token (set UT_GH_TOKEN or ~/.ghcr_token)"; exit 1; }
 
