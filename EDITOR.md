@@ -6,7 +6,7 @@ assets in, not the game client. It is a from-source build of our engine fork plu
 project. Expect a long first build (hours) and a lot of disk.
 
 > **Just want to *play*?** You don't need any of this — use the
-> [one-click installer](https://itpick.github.io/ut4-install/). The editor is only for
+> [one-click installer](https://ut4-hub.github.io/ut4-install/). The editor is only for
 > people who want to open, edit, or make maps and content.
 >
 > **Prefer not to compile?** Pre-built editor packages are planned (see the bottom of this
@@ -39,7 +39,7 @@ uncooked source content is **not freely obtainable anymore**:
    textures, sounds and most animations survive; some Blueprints, Cascade particle systems,
    UMG, material graphs and level layouts from the very earliest content do not. What ships
    in our content tree is what survived. See
-   [the content-availability note](https://github.com/itpick/ut4-install) for the full story.
+   [the content-availability note](https://github.com/ut4-hub/ut4-install) for the full story.
 
 If you don't have the content tree, you can still build and run the editor against an empty
 project — useful for engine/C++ work, not for map editing.
@@ -260,7 +260,7 @@ Engine\Binaries\Win64\UnrealEditor.exe UnrealTournament\UnrealTournament.uprojec
 Compiling from source is heavy. Redistributable pre-built editor packages
 (macOS / Linux / Windows) are planned, distributed like the client
 (`ghcr.io/itpick/ut4-install`, tag scheme `editor-<plat>-5.8`) with a "For mappers" section
-on the [download site](https://itpick.github.io/ut4-install/). They will be considerably
+on the [download site](https://ut4-hub.github.io/ut4-install/). They will be considerably
 larger than the game client (tens of GB) because they carry the editor binaries, full engine
 content, and the uncooked UT content needed to edit maps. This page will link them once they
 exist.

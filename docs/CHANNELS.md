@@ -15,13 +15,13 @@ content-addressed block store** (`client-<plat>-store`) and the same map paks
 
 ```bash
 # stable (default)
-curl -fsSL https://itpick.github.io/ut4-install/install.command | bash
+curl -fsSL https://ut4-hub.github.io/ut4-install/install.command | bash
 # nightly
-curl -fsSL https://itpick.github.io/ut4-install/install.command | bash -s -- --nightly
+curl -fsSL https://ut4-hub.github.io/ut4-install/install.command | bash -s -- --nightly
 ```
 ```powershell
-irm https://itpick.github.io/ut4-install/install.ps1 | iex                                   # stable
-& ([scriptblock]::Create((irm https://itpick.github.io/ut4-install/install.ps1))) -Nightly    # nightly
+irm https://ut4-hub.github.io/ut4-install/install.ps1 | iex                                   # stable
+& ([scriptblock]::Create((irm https://ut4-hub.github.io/ut4-install/install.ps1))) -Nightly    # nightly
 ```
 
 Switching channels re-runs incrementally: only files whose hash changed download,

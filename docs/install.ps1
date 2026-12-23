@@ -2,7 +2,7 @@
   UT4 on Unreal Engine 5.8 - Windows (Win64) installer
 
   Works either way:
-    irm https://itpick.github.io/ut4-install/install.ps1 | iex
+    irm https://ut4-hub.github.io/ut4-install/install.ps1 | iex
     powershell -ExecutionPolicy Bypass -File .\install.ps1     # after downloading
 
   Downloads the Windows client (single tarball or split <2 GB parts) + the full
@@ -51,7 +51,7 @@ try { [Console]::OutputEncoding = [Text.Encoding]::UTF8 } catch {}
 $Archive      = "ut4-client-win64.tar.zst"
 $Exe          = "UnrealTournament.exe"
 $MapsTag      = "maps-win-v1"           # existing release with the per-map paks
-$Repo         = "itpick/ut4-install"
+$Repo         = "ut4-hub/ut4-install"
 $ClientPrefix = "client-win64-"         # release tags for Win64 client builds
 if ($env:UT_NO_MAPS -eq "1") { $NoMaps = $true }
 $WantMaps = -not $NoMaps
