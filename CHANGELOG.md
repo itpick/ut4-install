@@ -1,5 +1,9 @@
 # Changelog
 
+## Moving to Unreal Engine 5.9
+
+The project is moving from Unreal Engine 5.8 to **Unreal Engine 5.9**; the port is in progress. The current release builds are still **UE 5.8.0**. UE 5.9 builds are not released yet and will need a fresh install (5.9 clients/servers are not network-compatible with 5.8). Entries below describe the UE 5.8 releases.
+
 Notable bugs fixed and features added to Unreal Tournament (2017) since the port from
 Unreal Engine 4.15 to **Unreal Engine 5.8**. The whole game — client, dedicated server,
 and editor — was migrated to UE5.8 (C++20), then hardened with the changes below.
