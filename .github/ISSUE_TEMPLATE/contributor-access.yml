@@ -1,0 +1,33 @@
+name: Request contributor access
+description: Ask to join ut4-hub so you can open pull requests on the private UT4 game and engine repos.
+title: "Contributor access: @"
+labels: ["access-request"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        The UT4 game code (`ut4-hub/UnrealTournament`) and engine fork (`ut4-hub/UnrealEngine`) are
+        **private**, because they're Epic code under the Unreal Engine EULA. Contributors get read
+        access, fork the repo, and open pull requests.
+
+        **You will be invited as the account that opens this issue.** A maintainer reviews each request.
+        When it's approved, GitHub emails you an invite to the `ut4-hub` organization. Accept it, then
+        fork the repo you want to work on.
+
+        Public repos ([installer](https://github.com/ut4-hub/ut4-install),
+        [map converter](https://github.com/ut4-hub/ut4-map-converter),
+        [map sources](https://github.com/ut4-hub/ut4-map-sources)) don't need this. Just open a PR there.
+  - type: checkboxes
+    id: epic
+    attributes:
+      label: Epic account link
+      options:
+        - label: My GitHub account is linked to my Epic Games account and I can see https://github.com/EpicGames/UnrealEngine
+          required: true
+        - label: I accept the Unreal Engine EULA and won't redistribute engine or game source from the private repos
+          required: true
+  - type: textarea
+    id: plan
+    attributes:
+      label: What would you like to work on? (optional)
+      placeholder: e.g. Siege bot spawning (#18), macOS input, map fixes...
