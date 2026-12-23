@@ -114,7 +114,7 @@ through the same tunnel.
 | `ghcr.io/ut4-hub/master-server-api:<TAG>` | .NET master API | UT4MasterServer project |
 | `ghcr.io/ut4-hub/master-server-web:<TAG>` | SPA + nginx | UT4MasterServer project |
 | `ghcr.io/ut4-hub/ut4ms-xmpp:<TAG>` | ejabberd + extauth | UT4MasterServer project |
-| `ghcr.io/itpick/ut4-install:server-linux-5.8` | UE5.8 dedicated server / hub (same build serves both) | this repo |
+| `ghcr.io/ut4-hub/ut4-install:server-linux-5.8` | UE5.8 dedicated server / hub (same build serves both) | this repo |
 | `mongo:7` | database | Docker Hub |
 | `ghcr.io/playit-cloud/playit-agent:1.0` | tunnel agent | playit.gg |
 
@@ -452,7 +452,7 @@ env:
 ## 7. Dedicated match server
 
 A single always-on match (e.g. Deathmatch on one map). The distribution image
-(`ghcr.io/itpick/ut4-install:server-linux-5.8`, same build for server and hub) has a
+(`ghcr.io/ut4-hub/ut4-install:server-linux-5.8`, same build for server and hub) has a
 baked entrypoint driven by env vars. It registers with your master and is joinable
 through a playit UDP tunnel.
 
@@ -463,7 +463,7 @@ you can run it standalone and just open the UDP ports.
 ```yaml
 # a container inside the ut4-server-58 pod (full pod spec in §8)
 - name: server
-  image: ghcr.io/itpick/ut4-install:server-linux-5.8
+  image: ghcr.io/ut4-hub/ut4-install:server-linux-5.8
   imagePullPolicy: Always
   securityContext:
     allowPrivilegeEscalation: false
@@ -619,7 +619,7 @@ spec:
       containers:
         # ── HUB (lobby) ─────────────────────────────────────────────────────
         - name: hub
-          image: ghcr.io/itpick/ut4-install:server-linux-5.8
+          image: ghcr.io/ut4-hub/ut4-install:server-linux-5.8
           imagePullPolicy: Always
           command: ["/usr/bin/env", "bash", "/config/hub-launch.sh"]
           securityContext:
@@ -652,7 +652,7 @@ spec:
             limits:   { memory: 8Gi, cpu: "4" }   # headroom for match instances
         # ── SERVER (single DM match) ────────────────────────────────────────
         - name: server
-          image: ghcr.io/itpick/ut4-install:server-linux-5.8
+          image: ghcr.io/ut4-hub/ut4-install:server-linux-5.8
           imagePullPolicy: Always
           securityContext:
             allowPrivilegeEscalation: false
