@@ -335,7 +335,7 @@ install_maps() {
   done <<EOF
 $urls
 EOF
-  for p in "${mpids[@]}"; do wait "$p"; done
+  for p in ${mpids[@]+"${mpids[@]}"}; do wait "$p"; done   # bash 3.2 + set -u: a bare "${a[@]}" on an empty array is "unbound"
   stop_key_watcher
   prog 100 "$total / $total maps"; end_phase
   ok "Map set installed to $pakdir"
