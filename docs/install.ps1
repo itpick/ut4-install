@@ -57,6 +57,9 @@ if ($env:UT_NO_MAPS -eq "1") { $NoMaps = $true }
 $WantMaps = -not $NoMaps
 if ($Nightly) { $Channel = "nightly" }
 if ($Stable)  { $Channel = "stable" }
+# Make the install dir absolute: [IO.File]::Create and the curl.exe child processes resolve a
+# relative path against the process working directory, which is not PowerShell's location.
+$InstallDir = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($InstallDir)
 
 function Say  ($m) { Write-Host "==> $m" -ForegroundColor Cyan }
 function Ok   ($m) { Write-Host "OK  $m"  -ForegroundColor Green }

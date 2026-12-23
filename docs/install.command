@@ -71,6 +71,9 @@ die()  { stop_key_watcher 2>/dev/null; is_detail || printf '\n'; printf '%sX %s%
 # key-watcher flips a shared state file, so the 'd' toggle is live AND sticky across this
 # script and the sync helper (which reads the same $UT_STATEF). ----
 mkdir -p "$INSTALL_DIR" 2>/dev/null || true
+# Absolute path: we cd into INSTALL_DIR below, after which a relative --dir/INSTALL_DIR would
+# resolve again from inside itself (sync helper, .download and extraction landed in dir/dir).
+INSTALL_DIR="$(CDPATH='' cd -- "$INSTALL_DIR" 2>/dev/null && pwd || printf '%s' "$INSTALL_DIR")"
 UT_STATEF="${UT_STATEF:-$INSTALL_DIR/.ut-details}"
 printf '%s' "${UT_DETAILS:-0}" > "$UT_STATEF" 2>/dev/null || true
 export UT_STATEF
