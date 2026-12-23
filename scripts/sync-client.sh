@@ -42,7 +42,11 @@ prog(){ is_detail && return 0
   printf '\r  %s[%s]%s %3d%%  %s\033[K' "$GREEN" "$bar" "$NC" "$pct" "${2:-}"; }
 detail(){ is_detail && printf '%s[%s] %s%s\n' "$DIM" "$(date +%T)" "$*" "$NC"; return 0; }
 
-sha256of(){ if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1" | cut -d' ' -f1; else shasum -a 256 "$1" | awk '{print $1}'; fi; }
+# sha256sum (GNU, and /sbin on macOS 14+) or openssl are ~5x faster than perl-based shasum,
+# which matters when hashing ~10-18 GB; shasum stays the last resort.
+sha256of(){ if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1" | cut -d' ' -f1
+  elif command -v openssl >/dev/null 2>&1; then openssl dgst -sha256 "$1" | awk '{print $NF}'
+  else shasum -a 256 "$1" | awk '{print $1}'; fi; }
 # A cached block is valid iff it hashes to its own name (blocks are content-addressed). Split
 # parts are named <filesha>.part-xx (not verifiable by name) -> accept if non-empty; the
 # assembled file's sha256 (step 5) is the backstop for those. This catches truncated/corrupt
@@ -65,12 +69,18 @@ NF=$(grep -c . "$TMP/manifest.tsv" | tr -d ' ')
 detail "manifest lists $NF files"
 prog 5 "$NF files in manifest"
 
-# 2) diff vs the installed manifest -> need.tsv (path \t sha \t blocks-csv)
+# 2) diff vs the installed manifest -> need.tsv (path \t sha \t blocks-csv \t xbit)
+# One awk pass prefixes each manifest row with the sha recorded for that path in the installed
+# manifest (instead of one awk scan of it per file). It goes first, "-" when unknown, so an
+# empty value can't shift the other fields (read with IFS=tab collapses empty fields).
 : > "$TMP/need.tsv"
-while IFS="$TAB" read -r path sha size blocks xbit; do
+LOCAL_SRC=/dev/null; [ -f "$LOCAL" ] && LOCAL_SRC="$LOCAL"
+awk -F"$TAB" 'FILENAME==ARGV[1] { if ($1 != "") o[$1]=$2; next }
+              $1 != "" { print ((($1 in o) && o[$1] != "") ? o[$1] : "-") "\t" $0 }' \
+  "$LOCAL_SRC" "$TMP/manifest.tsv" > "$TMP/joined.tsv"
+while IFS="$TAB" read -r osha path sha size blocks xbit; do
   [ -n "$path" ] || continue
-  osha=""
-  [ -f "$LOCAL" ] && osha=$(awk -F"$TAB" -v p="$path" '$1==p{print $2; exit}' "$LOCAL")
+  [ "$osha" = "-" ] && osha=""
   # Bootstrap: no recorded manifest entry but the file is already on disk (e.g. the user
   # installed via the bulk tarball, or a prior sync was interrupted). Hash the on-disk file
   # so unchanged files are skipped instead of fully re-downloaded.
@@ -82,7 +92,7 @@ while IFS="$TAB" read -r path sha size blocks xbit; do
     continue
   fi
   printf '%s\t%s\t%s\t%s\n' "$path" "$sha" "$blocks" "${xbit:-0}" >> "$TMP/need.tsv"
-done < "$TMP/manifest.tsv"
+done < "$TMP/joined.tsv"
 NEED=$(grep -c . "$TMP/need.tsv" 2>/dev/null | tr -d ' '); [ -n "$NEED" ] || NEED=0
 detail "need to update $NEED/$NF files"
 
@@ -93,42 +103,61 @@ if [ "$NEED" -gt 0 ]; then
   phase "Downloading UT4"
   detail "fetching $NB unique blocks (parallel x$PAR) ..."
 
-  # 4) parallel download in bounded batches (bash-3.2 safe: no wait -n). Each downloaded block
-  # is verified against its content-address; a corrupt/truncated block is dropped and re-fetched
-  # (a non-empty but short block would otherwise assemble into a bad file). No -C - resume: we
-  # rm a bad partial and pull it fresh rather than risk compounding a corrupt cache entry.
-  fetch_blocks(){  # <base_url>
-    local base="$1"
-    BDONE=0; count=0; pids=""
+  # 4) parallel download (bash-3.2 safe: no wait -n). Each downloaded block is verified against
+  # its content-address; a corrupt/truncated block is dropped and re-fetched (a non-empty but
+  # short block would otherwise assemble into a bad file). No -C - resume: we rm a bad partial
+  # and pull it fresh rather than risk compounding a corrupt cache entry.
+  # Sliding window rather than fixed batches: poll the running curls and start the next block
+  # as soon as any one finishes, so a single 1.9 GB part no longer idles the other slots.
+  reap_blocks(){  # drop finished pids from $pids, update RUNNING/BDONE
+    local p alive=""; RUNNING=0
+    for p in $pids; do
+      if kill -0 "$p" 2>/dev/null; then alive="$alive $p"; RUNNING=$((RUNNING+1))
+      else wait "$p" 2>/dev/null; BDONE=$((BDONE+1)); fi
+    done
+    pids="$alive"
+  }
+  fetch_blocks(){  # <base_url> <block-list-file>; appends the names it downloaded to $TMP/fetched.txt
+    local base="$1" list="$2" b out total
+    total=$(grep -c . "$list" | tr -d ' '); [ "$total" -ge 1 ] 2>/dev/null || total=1
+    BDONE=0; RUNNING=0; pids=""; : > "$TMP/fetched.txt"
     while IFS= read -r b; do
+      [ -n "$b" ] || continue
       out="$CACHE/$b"
-      if block_valid "$out" "$b"; then BDONE=$((BDONE+1)); prog $((BDONE*100/NB)) "$BDONE / $NB files"; continue; fi
+      if block_valid "$out" "$b"; then BDONE=$((BDONE+1)); prog $((BDONE*100/total)) "$BDONE / $total files"; continue; fi
       rm -f "$out"                             # drop any truncated/corrupt partial
+      echo "$b" >> "$TMP/fetched.txt"
       # download to <block>.dl and rename only on success: a killed run must not leave a
       # partial block under its real name (.part-* blocks are accepted if merely non-empty)
       ( curl -fL --retry 3 --retry-delay 2 -o "$out.dl" "$base/$STORE_TAG/$b" >/dev/null 2>&1 && mv -f "$out.dl" "$out" ) &
-      pids="$pids $!"; count=$((count+1))
-      if [ "$count" -ge "$PAR" ]; then for p in $pids; do wait "$p"; done; pids=""; BDONE=$((BDONE+count)); count=0; prog $((BDONE*100/NB)) "$BDONE / $NB files"; fi
-    done < "$TMP/blocks.txt"
-    for p in $pids; do wait "$p"; done; BDONE=$((BDONE+count)); prog $((BDONE*100/NB)) "$BDONE / $NB files"
+      pids="$pids $!"; RUNNING=$((RUNNING+1))
+      while [ "$RUNNING" -ge "$PAR" ]; do sleep 0.2; reap_blocks; done
+      prog $((BDONE*100/total)) "$BDONE / $total files"
+    done < "$list"
+    while [ "$RUNNING" -gt 0 ]; do sleep 0.2; reap_blocks; prog $((BDONE*100/total)) "$BDONE / $total files"; done
   }
+  # verify only what fetch_blocks just downloaded (blocks it found already valid were hashed
+  # there) -> names of bad/missing ones in $1
+  check_fetched(){ : > "$1"; while IFS= read -r b; do block_valid "$CACHE/$b" "$b" || echo "$b" >> "$1"; done < "$TMP/fetched.txt"; }
   # First pass: the mirror if configured (self-host - ut4-install#23), else GitHub directly.
   FIRST_BASE="$DLBASE"; [ -n "$MIRROR_BASE" ] && FIRST_BASE="$MIRROR_BASE"
   [ -n "$MIRROR_BASE" ] && detail "trying self-hosted mirror first ($MIRROR_BASE) ..."
-  fetch_blocks "$FIRST_BASE"
+  fetch_blocks "$FIRST_BASE" "$TMP/blocks.txt"
+  check_fetched "$TMP/bad.txt"
   # Second pass: re-fetch anything incomplete/corrupt/missing - always from GitHub. This is both
   # the existing corrupt-download retry AND the mirror-miss fallback: a mirror that doesn't have
   # every block yet (lazy-seeded CDN, partial rsync, or unreachable) degrades to plain GitHub for
   # just the blocks it was missing, instead of failing the whole sync.
-  bad=0; while IFS= read -r b; do block_valid "$CACHE/$b" "$b" || { bad=1; break; }; done < "$TMP/blocks.txt"
-  if [ "$bad" = 1 ]; then
+  if [ -s "$TMP/bad.txt" ]; then
     if [ "$FIRST_BASE" != "$DLBASE" ]; then detail "some blocks missing on the mirror - falling back to GitHub ..."
     else detail "re-fetching incomplete/corrupt blocks ..."; fi
-    fetch_blocks "$DLBASE"
+    fetch_blocks "$DLBASE" "$TMP/bad.txt"
+    check_fetched "$TMP/bad2.txt"
+    if [ -s "$TMP/bad2.txt" ]; then
+      while IFS= read -r b; do echo "X block bad/missing: $b"; done < "$TMP/bad2.txt"
+      echo "X some blocks failed integrity - re-run to resume"; exit 1
+    fi
   fi
-
-  miss=0; while IFS= read -r b; do block_valid "$CACHE/$b" "$b" || { echo "X block bad/missing: $b"; miss=1; }; done < "$TMP/blocks.txt"
-  [ "$miss" = 0 ] || { echo "X some blocks failed integrity - re-run to resume"; exit 1; }
 
   # 5) assemble each file from its blocks (in order), verify sha256, restore +x
   phase "Verifying files"
