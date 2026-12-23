@@ -1,6 +1,6 @@
 name: Split OCI client into a Release
 
-# Whenever a client is pushed to GHCR (ghcr.io/itpick/ut4-install:<plat>-5.8),
+# Whenever a client is pushed to GHCR (ghcr.io/ut4-hub/ut4-install:<plat>-5.8),
 # pull it, split the tarball into <2 GB parts, and (re)publish them to a
 # `client-<plat>-5.8` GitHub Release so the one-click installers can fetch the
 # game without oras/Docker. Works for EVERY OS (linux, mac, win64) — a matrix

@@ -212,10 +212,10 @@ packages). The editor is only needed to open/edit content; to just play, use the
 
 | Artifact | Download size | Location |
 |---|---|---|
-| Linux client | 8.6 GB (≈16 GB extracted) | [`ghcr.io/itpick/ut4-install:linux-5.8`](https://github.com/users/itpick/packages/container/package/ut4-install) |
-| macOS client (Universal — Intel + Apple Silicon) | 14 GB (≈16 GB extracted) | [`ghcr.io/itpick/ut4-install:mac-5.8`](https://github.com/users/itpick/packages/container/package/ut4-install) |
-| Windows client (Win64) | ~7.7 GB (≈10 GB extracted) | [`ghcr.io/itpick/ut4-install:win64-5.8`](https://github.com/users/itpick/packages/container/package/ut4-install) |
-| Dedicated server / hub (Linux) | ~2 GB | [`ghcr.io/itpick/ut4-install:server-linux-5.8`](https://github.com/users/itpick/packages/container/package/ut4-install) |
+| Linux client | 8.6 GB (≈16 GB extracted) | [`ghcr.io/ut4-hub/ut4-install:linux-5.8`](https://github.com/orgs/ut4-hub/packages/container/package/ut4-install) |
+| macOS client (Universal — Intel + Apple Silicon) | 14 GB (≈16 GB extracted) | [`ghcr.io/ut4-hub/ut4-install:mac-5.8`](https://github.com/orgs/ut4-hub/packages/container/package/ut4-install) |
+| Windows client (Win64) | ~7.7 GB (≈10 GB extracted) | [`ghcr.io/ut4-hub/ut4-install:win64-5.8`](https://github.com/orgs/ut4-hub/packages/container/package/ut4-install) |
+| Dedicated server / hub (Linux) | ~2 GB | [`ghcr.io/ut4-hub/ut4-install:server-linux-5.8`](https://github.com/orgs/ut4-hub/packages/container/package/ut4-install) |
 | Per-map paks (Linux) | ~2.3 GB total (40 maps) | [Release `maps-linux-v1`](https://github.com/ut4-hub/ut4-install/releases/tag/maps-linux-v1) |
 | Per-map paks (macOS) | ~2 GB total (40 maps) | [Release `maps-mac-v1`](https://github.com/ut4-hub/ut4-install/releases/tag/maps-mac-v1) |
 | Per-map paks (Windows) | ~2.4 GB total (40 maps) | [Release `maps-win-v1`](https://github.com/ut4-hub/ut4-install/releases/tag/maps-win-v1) |
@@ -228,7 +228,7 @@ registries). Each is a single zstd-compressed tarball of the staged build.
 
 ```bash
 # one-time: install oras — https://oras.land/docs/installation
-oras pull ghcr.io/itpick/ut4-install:linux-5.8      # or :mac-5.8
+oras pull ghcr.io/ut4-hub/ut4-install:linux-5.8      # or :mac-5.8
 ```
 
 ### Editor (for mappers)
@@ -242,7 +242,7 @@ Want to make **maps or mods**? You'll need the UT4 (UE5.8) **Editor** (not neede
 | Windows editor | Build from source now · pre-built package in progress | [EDITOR.md](EDITOR.md) · `editor-win64-5.8` |
 
 - **Today — build from source:** follow **[EDITOR.md](EDITOR.md)** (macOS / Linux / Windows). Needs ~200 GB disk and a long first build, but it's always current.
-- **Coming — pre-built packages** (~30–42 GB each, plug-and-play): published to `ghcr.io/itpick/ut4-install:editor-<plat>-5.8` and split to `editor-<plat>-5.8` Releases. The direct download links will appear in the table above once they're built.
+- **Coming — pre-built packages** (~30–42 GB each, plug-and-play): published to `ghcr.io/ut4-hub/ut4-install:editor-<plat>-5.8` and split to `editor-<plat>-5.8` Releases. The direct download links will appear in the table above once they're built.
 
 ### Uncooked UT4 (4.15) content library — the source assets
 
@@ -252,11 +252,11 @@ from — useful for mappers and for reconstructing community maps.
 
 | Artifact | Size | Contents |
 |---|---|---|
-| [`ghcr.io/itpick/ut4-editor-content-uncooked:4.15-20260808`](https://github.com/users/itpick/packages/container/package/ut4-editor-content-uncooked) | 34 GB (6 × 5 GB chunks) | 25,576 files · 24,654 `.uasset` · 221 `.umap` |
+| [`ghcr.io/ut4-hub/ut4-editor-content-uncooked:4.15-20260808`](https://github.com/orgs/ut4-hub/packages/container/package/ut4-editor-content-uncooked) | 34 GB (6 × 5 GB chunks) | 25,576 files · 24,654 `.uasset` · 221 `.umap` |
 
 ```bash
 # private package — pulls with an itpick token
-oras pull ghcr.io/itpick/ut4-editor-content-uncooked:4.15-20260808
+oras pull ghcr.io/ut4-hub/ut4-editor-content-uncooked:4.15-20260808
 cat chunks/ut4-content.tar.zst.part-* | zstd -d | tar -x   # -> UnrealTournament/Content + Engine/Content
 ```
 
@@ -302,7 +302,7 @@ why the map release is platform-tagged (`-LinuxNoEditor.pak`).
 ## Linux
 
 ```bash
-oras pull ghcr.io/itpick/ut4-install:linux-5.8
+oras pull ghcr.io/ut4-hub/ut4-install:linux-5.8
 tar -I zstd -xf ut4-client-linux.tar.zst
 cd LinuxNoEditor
 ./UnrealTournament.sh
@@ -324,7 +324,7 @@ The macOS client is a **Universal binary** (`arm64 + x86_64`) — the same downl
 natively on both Apple Silicon and Intel Macs.
 
 ```bash
-oras pull ghcr.io/itpick/ut4-install:mac-5.8
+oras pull ghcr.io/ut4-hub/ut4-install:mac-5.8
 tar -I zstd -xf ut4-client-mac.tar.zst
 xattr -dr com.apple.quarantine UnrealTournament.app   # clears the download quarantine
 open UnrealTournament.app
@@ -380,7 +380,7 @@ them, and removing it is what makes mouse-look work.
 ## Windows (Win64)
 
 ```powershell
-oras pull ghcr.io/itpick/ut4-install:win64-5.8
+oras pull ghcr.io/ut4-hub/ut4-install:win64-5.8
 tar --zstd -xf ut4-client-win64.tar.zst   # bsdtar (Win10/11) supports --zstd; or use 7-Zip
 .\UnrealTournament\Binaries\Win64\UnrealTournament-Win64-Shipping.exe
 ```
@@ -463,7 +463,7 @@ open <address>:7777
 Download the server package (same build serves both roles):
 
 ```bash
-oras pull ghcr.io/itpick/ut4-install:server-linux-5.8
+oras pull ghcr.io/ut4-hub/ut4-install:server-linux-5.8
 tar -I zstd -xf ut4-server-linux.tar.zst
 cd LinuxServer
 ```

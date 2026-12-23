@@ -244,19 +244,19 @@ curl -fsSL https://ut4-hub.github.io/ut4-install/install.sh | bash -s -- --no-ma
       <h3>Manual download with <code>oras</code></h3>
       <p>The client is also published as an OCI artifact on GitHub Container Registry. Install <a href="https://oras.land/docs/installation">oras</a>, then:</p>
       <pre><code># Linux
-oras pull ghcr.io/itpick/ut4-install:linux-5.8
+oras pull ghcr.io/ut4-hub/ut4-install:linux-5.8
 tar -I zstd -xf ut4-client-linux.tar.zst
 cd LinuxNoEditor && ./UnrealTournament.sh        # add -onethread if it hangs
 
 # macOS (Universal — Intel + Apple Silicon)
-oras pull ghcr.io/itpick/ut4-install:mac-5.8
+oras pull ghcr.io/ut4-hub/ut4-install:mac-5.8
 tar -I zstd -xf ut4-client-mac.tar.zst
 xattr -dr com.apple.quarantine UnrealTournament.app
 codesign --force --deep --sign - --identifier com.itpick.UnrealTournament58 UnrealTournament.app
 open UnrealTournament.app
 
 # Windows (Win64)
-oras pull ghcr.io/itpick/ut4-install:win64-5.8
+oras pull ghcr.io/ut4-hub/ut4-install:win64-5.8
 tar --zstd -xf ut4-client-win64.tar.zst
 .\UnrealTournament\Binaries\Win64\UnrealTournament-Win64-Shipping.exe</code></pre>
 

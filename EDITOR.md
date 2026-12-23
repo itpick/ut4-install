@@ -259,7 +259,7 @@ Engine\Binaries\Win64\UnrealEditor.exe UnrealTournament\UnrealTournament.uprojec
 
 Compiling from source is heavy. Redistributable pre-built editor packages
 (macOS / Linux / Windows) are planned, distributed like the client
-(`ghcr.io/itpick/ut4-install`, tag scheme `editor-<plat>-5.8`) with a "For mappers" section
+(`ghcr.io/ut4-hub/ut4-install`, tag scheme `editor-<plat>-5.8`) with a "For mappers" section
 on the [download site](https://ut4-hub.github.io/ut4-install/). They will be considerably
 larger than the game client (tens of GB) because they carry the editor binaries, full engine
 content, and the uncooked UT content needed to edit maps. This page will link them once they
