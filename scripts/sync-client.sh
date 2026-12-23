@@ -75,7 +75,12 @@ while IFS="$TAB" read -r path sha size blocks xbit; do
   # installed via the bulk tarball, or a prior sync was interrupted). Hash the on-disk file
   # so unchanged files are skipped instead of fully re-downloaded.
   if [ -z "$osha" ] && [ -f "$DEST/$path" ]; then osha=$(sha256of "$DEST/$path"); fi
-  if [ "$osha" = "$sha" ] && [ -e "$DEST/$path" ]; then continue; fi
+  if [ "$osha" = "$sha" ] && [ -e "$DEST/$path" ]; then
+    # Unchanged content, but the exec bit may still be missing (e.g. synced before xbit was
+    # restored, or stripped by a copy) - fix it here, since this file won't be re-assembled.
+    [ "${xbit:-0}" = 1 ] && [ ! -x "$DEST/$path" ] && chmod +x "$DEST/$path"
+    continue
+  fi
   printf '%s\t%s\t%s\t%s\n' "$path" "$sha" "$blocks" "${xbit:-0}" >> "$TMP/need.tsv"
 done < "$TMP/manifest.tsv"
 NEED=$(grep -c . "$TMP/need.tsv" 2>/dev/null | tr -d ' '); [ -n "$NEED" ] || NEED=0
