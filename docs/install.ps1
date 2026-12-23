@@ -339,7 +339,14 @@ function Install-Maps {
   $todo = New-Object System.Collections.Queue
   foreach ($a in $paks) {
     $dest = Join-Path $pakdir.FullName $a.name
-    if ((Test-Path $dest) -and (Get-Item $dest).Length -gt 0) { $done++; Detail ("{0} (have it)" -f $a.name) }
+    # Compare against the release asset's size, not just "non-empty": a partial pak left by an
+    # interrupted run must be re-fetched (the maps releases ship no checksum file).
+    $haveIt = $false
+    if (Test-Path $dest) {
+      $len = (Get-Item $dest).Length
+      if ($a.size) { $haveIt = ($len -eq [int64]$a.size) } else { $haveIt = ($len -gt 0) }
+    }
+    if ($haveIt) { $done++; Detail ("{0} (have it)" -f $a.name) }
     else { $todo.Enqueue($a) }
   }
   Prog ([int](100 * $done / [Math]::Max($total,1))) ("$done / $total maps")
@@ -355,7 +362,7 @@ function Install-Maps {
         $psi.Arguments       = "-fL --retry 3 --retry-delay 2 -o `"$dest`" `"$url`""
         $psi.UseShellExecute = $false
         $psi.CreateNoWindow  = $true
-        $active += @{ proc = [System.Diagnostics.Process]::Start($psi); name = $a.name; dest = $dest }
+        $active += @{ proc = [System.Diagnostics.Process]::Start($psi); name = $a.name; dest = $dest; size = $a.size }
       } else {
         try { Invoke-WebRequest -Uri $url -OutFile $dest -UseBasicParsing; $done++; Detail ("+ {0}" -f $a.name); Prog ([int](100 * $done / [Math]::Max($total,1))) ("$done / $total maps") }
         catch { Warn "Failed: $($a.name) (skipping)"; Remove-Item $dest -Force -ErrorAction SilentlyContinue }
@@ -364,7 +371,8 @@ function Install-Maps {
     if ($active.Count -gt 0) {
       Start-Sleep -Milliseconds 200
       foreach ($d in @($active | Where-Object { $_.proc.HasExited })) {
-        if ($d.proc.ExitCode -ne 0) { Warn "Failed: $($d.name) (skipping)"; Remove-Item $d.dest -Force -ErrorAction SilentlyContinue }
+        $short = $d.size -and (Test-Path $d.dest) -and ((Get-Item $d.dest).Length -ne [int64]$d.size)
+        if ($d.proc.ExitCode -ne 0 -or $short) { Warn "Failed: $($d.name) (skipping)"; Remove-Item $d.dest -Force -ErrorAction SilentlyContinue }
         else { $done++; Detail ("+ {0}" -f $d.name) }
       }
       $active = @($active | Where-Object { -not $_.proc.HasExited })

@@ -308,29 +308,42 @@ install_maps() {
   sums_url=$(printf '%s' "$json" | grep -oE '"browser_download_url": *"[^"]*(checksums|md5)[^"]*"' | sed -E 's/.*"(https[^"]+)".*/\1/' | head -1 || true)   # no sums asset -> grep exits 1; under pipefail + set -e that aborted the installer
   [ -n "$sums_url" ] && sums=$(curl -fsSL "$sums_url" 2>/dev/null || true)
 
-  local urls; urls=$(printf '%s' "$json" | grep -oE '"browser_download_url": *"[^"]*\.pak"' | sed -E 's/.*"(https[^"]+)".*/\1/')
+  # "<size>\t<url>" per .pak. The asset's "size" precedes its browser_download_url in the API
+  # JSON (pretty or minified), so tokenise both keys in order and pair them up. The size lets
+  # us tell a complete pak from a partial one left by an interrupted run (the maps releases
+  # ship no checksum file, so size is the only integrity signal we have).
+  local urls; urls=$(printf '%s' "$json" | grep -oE '"(size|browser_download_url)": *("[^"]*"|[0-9]+)' \
+    | awk '{ v=$0; sub(/^"[a-z_]+": */, "", v); gsub(/"/, "", v) }
+           /^"size"/ { sz=v; next }
+           v ~ /\.pak$/ { print sz "\t" v; sz="" }' || true)
   [ -n "$urls" ] || { warn "No .pak assets found in $MAPS_TAG - skipping."; return 0; }
 
   local total par="${UT_MAP_PAR:-6}"; total=$(printf '%s\n' "$urls" | grep -c . || true)
+  local mfails="$INSTALL_DIR/.map-failures"; rm -f "$mfails"
   detail "Downloading $total map pak(s) (parallel x$par) ..."
-  # bounded-parallel: each worker fetches one pak, verifies md5, self-cleans a bad file so a
-  # re-run re-fetches it. md5of + $sums/$pakdir/is_detail are inherited by the subshells.
+  # bounded-parallel: each worker fetches one pak to <name>.part, checks its size (and md5 if
+  # the release ships sums), then renames it into place - so a killed run never leaves a
+  # partial pak under the real name. md5of/_fsize + $sums/$pakdir/is_detail are inherited.
   start_key_watcher
-  local mpids=() cnt=0 p launched=0
+  local mpids=() cnt=0 p launched=0 want u
   prog 0 "0 / $total maps"
-  while IFS= read -r u; do
+  while IFS=$'\t' read -r want u; do
     [ -n "$u" ] || continue
     (
       m_name=$(basename "$u"); m_dest="$pakdir/$m_name"
-      if [ -s "$m_dest" ]; then detail "$m_name (have it)"; exit 0; fi
-      if ! curl -fL --retry 3 --retry-delay 2 -C - -o "$m_dest" "$u" >/dev/null 2>&1; then
-        detail "failed: $m_name (skipping)"; rm -f "$m_dest"; exit 0; fi
+      if [ -n "$want" ]; then [ "$(_fsize "$m_dest")" = "$want" ] && { detail "$m_name (have it)"; exit 0; }
+      elif [ -s "$m_dest" ]; then detail "$m_name (have it)"; exit 0; fi
+      rm -f "$m_dest.part"
+      if ! curl -fL --retry 3 --retry-delay 2 -o "$m_dest.part" "$u" >/dev/null 2>&1 \
+         || { [ -n "$want" ] && [ "$(_fsize "$m_dest.part")" != "$want" ]; }; then
+        detail "failed: $m_name (skipping)"; rm -f "$m_dest.part"; echo "$m_name" >> "$mfails"; exit 0; fi
       if [ -n "$sums" ]; then
-        m_want=$(printf '%s\n' "$sums" | grep -F "$m_name" | awk '{print $1}' | head -1)
-        if [ -n "$m_want" ]; then m_got=$(md5of "$m_dest")
-          [ "$m_want" = "$m_got" ] || { detail "md5 mismatch: $m_name (skipping)"; rm -f "$m_dest"; exit 0; }
+        m_want=$(printf '%s\n' "$sums" | grep -F "$m_name" | awk '{print $1}' | head -1 || true)
+        if [ -n "$m_want" ]; then m_got=$(md5of "$m_dest.part")
+          [ "$m_want" = "$m_got" ] || { detail "md5 mismatch: $m_name (skipping)"; rm -f "$m_dest.part"; echo "$m_name" >> "$mfails"; exit 0; }
         fi
       fi
+      mv -f "$m_dest.part" "$m_dest"
       detail "+ $m_name"
     ) &
     mpids+=("$!"); cnt=$((cnt+1)); launched=$((launched+1))
@@ -341,6 +354,10 @@ EOF
   for p in ${mpids[@]+"${mpids[@]}"}; do wait "$p"; done   # bash 3.2 + set -u: a bare "${a[@]}" on an empty array is "unbound"
   stop_key_watcher
   prog 100 "$total / $total maps"; end_phase
+  if [ -s "$mfails" ]; then
+    warn "$(grep -c . "$mfails" || true) map pak(s) failed to download - re-run to retry: $(tr '\n' ' ' < "$mfails")"
+    rm -f "$mfails"
+  fi
   ok "Map set installed to $pakdir"
 }
 
