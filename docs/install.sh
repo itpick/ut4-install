@@ -243,7 +243,7 @@ The client release may not be uploaded yet - see the README for the manual (oras
     local total_bytes=0 cl s out asset url
     for s in "${suffixes[@]}"; do
       if [ -z "$s" ]; then url="$DOWNLOAD_BASE/$ARCHIVE"; else url="$DOWNLOAD_BASE/$ARCHIVE.$s"; fi
-      cl=$(curl -fsSLI "$url" 2>/dev/null | awk 'tolower($1)=="content-length:"{v=$2} END{gsub(/\r/,"",v); print v+0}')
+      cl=$(curl -fsSLI "$url" 2>/dev/null | awk 'tolower($1)=="content-length:"{v=$2} END{gsub(/\r/,"",v); print v+0}' || true)
       total_bytes=$(( total_bytes + ${cl:-0} ))
     done
     detail "Downloading ${#suffixes[@]} part(s) in parallel ...$([ -n "$MIRROR_BASE" ] && echo " (mirror first, GitHub backup)")"
@@ -296,7 +296,7 @@ Please try again later, or use the manual (oras) install in the README."
 
 install_maps() {
   [ "$WANT_MAPS" = 1 ] || { detail "Skipping map paks (--no-maps)."; return 0; }
-  local pakdir; pakdir=$(find "$INSTALL_DIR" -type d -path '*/Content/Paks' 2>/dev/null | head -1)
+  local pakdir; pakdir=$(find "$INSTALL_DIR" -type d -path '*/Content/Paks' 2>/dev/null | head -1 || true)
   [ -n "$pakdir" ] || { warn "Couldn't find the client's Content/Paks dir - skipping maps."; return 0; }
 
   phase "Downloading maps"; detail "Fetching the full map set ($MAPS_TAG) ..."
@@ -305,7 +305,7 @@ install_maps() {
 
   # Optional checksum manifest (md5sum format), if the release ships one.
   local sums="" sums_url
-  sums_url=$(printf '%s' "$json" | grep -oE '"browser_download_url": *"[^"]*(checksums|md5)[^"]*"' | sed -E 's/.*"(https[^"]+)".*/\1/' | head -1)
+  sums_url=$(printf '%s' "$json" | grep -oE '"browser_download_url": *"[^"]*(checksums|md5)[^"]*"' | sed -E 's/.*"(https[^"]+)".*/\1/' | head -1 || true)   # no sums asset -> grep exits 1; under pipefail + set -e that aborted the installer
   [ -n "$sums_url" ] && sums=$(curl -fsSL "$sums_url" 2>/dev/null || true)
 
   local urls; urls=$(printf '%s' "$json" | grep -oE '"browser_download_url": *"[^"]*\.pak"' | sed -E 's/.*"(https[^"]+)".*/\1/')
