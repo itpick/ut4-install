@@ -1,0 +1,192 @@
+# Releasing UE 5.9: end-to-end runbook
+
+Cook -> stage -> package -> publish to **nightly** -> test -> promote -> flip the installer default.
+Nothing here changes the live 5.8 releases: 5.9 has its own tags, store, map release and install folder.
+Every publish script is a **dry run unless you pass `--publish`**.
+
+## 0. What 5.9 is (and is not)
+
+* Network version (changelist) **59000000**; 5.8 is 55116800. The master server filters sessions by the
+  client's `BuildUniqueId` (= that changelist), so 5.9 clients only see 5.9 servers and the reverse.
+  Nothing in UT4MasterServer needs to change for that (checked on `main` fba1c18: server list, quick-play and
+  hub registration all key on the build id the game sends; the web server list does not show it).
+* It is a **fresh install** (`~/UnrealTournament59`, `%USERPROFILE%\UnrealTournament59`); 5.8 installs are
+  never updated or removed by a 5.9 run. The installers refuse to cross lines inside one folder unless
+  `--allow-line-change` is passed.
+* The installer **default stays 5.8** until step 7.
+
+### Tag scheme
+
+| Purpose | Tag |
+|---|---|
+| 5.9 client, dev channel / promoted channel | `client-<plat>-59-nightly` / `client-<plat>-59-stable` |
+| 5.9 block store (append-only, content addressed) | `client-<plat>-store-59` |
+| 5.9 map paks | `maps-<plat>-v2` (`<plat>` = `linux`, `mac`, `win`) |
+| 5.9 dedicated server image | `ghcr.io/ut4-hub/ut4-install:server-5.9` |
+
+`<plat>` for client tags is `linux`, `mac`, `win64`. 5.8 tags (`client-<plat>-{stable,nightly,store}`,
+`maps-<plat>-v1`) are untouched. All 5.9 releases are created as prereleases (never "Latest"), and are signed
+like the 5.8 ones (`release-index.json` + `.sig`, docs/SIGNING.md); `resign-release-indexes.yml` refreshes them.
+
+## 1. Cook
+
+The map list is `scripts/release59/maps-59.txt` (sections `[base]`, `[downloads]`, `[community]`, `[risky]`).
+`[base]` (7 maps) is cooked into the client pak; every `[downloads]` map becomes its own downloadable pak.
+`DM-Underland` is `[risky]`: it crashed the 5.8 cook (docs/PORT-DEBT.md), so it is cooked in its own pass and
+a failure there only leaves a gap (report it, ship the rest). The non-stock `[community]` maps belong to the
+map-conversion work and are not cooked by these scripts unless `COMMUNITY=1`.
+
+| Platform | Where it must run | Command |
+|---|---|---|
+| Linux | node2 `/mnt/nvme/ut4` (docker, shared DDC, `--network none`) | `bash /mnt/nvme/ut4/cook-59-full.sh client` (copy of `scripts/release59/cook-59-full.sh`) |
+| Win64 | the build VM (`G:\UE59`); the Linux editor cannot cook D3D shaders | `scripts/release59/cook-win64.txt` |
+| Mac | the Mac that owns `/Volumes/UE59Mac`; Metal shaders | `scripts/release59/cook-mac.txt` |
+
+Each cook runs three passes: (1) cook+stage+pak the 7 base maps = the thin client in `Saved/StagedBuilds/<Platform>`;
+(2) cook all stock maps into `Saved/Cooked/<Platform>` (`-iterate`, keeps pass 1); (3) DM-Underland alone.
+The dedicated-server cook is a separate command (`cook-59-full.sh server`, see `server/docker/README.md`).
+
+## 2. Per-map paks (the downloadable map set)
+
+```bash
+# Linux (node2)
+bash /mnt/nvme/ut4/build-all-paks-59.sh Linux      # -> /mnt/nvme/ut4/maps59-Linux/<Map>-LinuxNoEditor.pak + checksums-Linux.txt
+# Mac (on the Mac)
+E=/Volumes/UE59Mac/UnrealEngine OUT=/Volumes/UE59Mac/maps59-Mac bash scripts/release59/build-all-paks-59.sh Mac
+# Windows (Git-Bash/WSL in the VM, or the manual recipe at the end of cook-win64.txt)
+```
+
+Rules the script enforces (`UUTGameEngine::CheckVersionOfPakFile`): the pak name must contain a dash
+(`<Map>-<Plat>NoEditor.pak`), and it carries `<Map>-version.txt` = `59000000` + CRLF. Patch paks end `_P.pak`;
+map paks are not patches. Maps that were not cooked are skipped with a warning, so list what is missing:
+every platform must end with the same set (5.8 had gaps: CTF-Artifact on Windows, DM-DeckTest and DM-Underland on Mac).
+
+```bash
+ls maps59-Linux/*.pak | wc -l       # compare across the three platforms before publishing
+```
+
+## 3. Stage check (before publishing)
+
+The staged directory is `UnrealTournament/Saved/StagedBuilds/<Linux|Mac|Windows>`. Check:
+
+* `UnrealTournament.sh` (Linux) / `UnrealTournament.app` (Mac) / `UnrealTournament.exe` (Windows) at its root.
+* The pak carries a complete global shader library (a truncated one crashes at launch):
+  `UnrealPak <client>.pak -List | grep -i GlobalShaderCache` at full size (~32 MB).
+* No `*.pdb`. Linux: `UnrealTournament.debug` / `.sym` are ~gigabytes and are excluded by default (`UT_EXCLUDE`).
+* Mac: the installer re-signs the `.app` unsandboxed after install; a Universal build is not required for 5.9
+  nightly (arm64 only works on Apple Silicon; Intel Macs need the Universal build before promoting).
+
+## 4. Package and publish to nightly
+
+Dry run first. It hashes and splits everything and writes a local `file://` release tree, with no network and no token:
+
+```bash
+cd ut4-install
+# Linux (on node2, bash 4+; needs jq, zstd)
+scripts/release59/publish-client-59.sh linux /mnt/nvme/ut4/ue59/UnrealTournament/Saved/StagedBuilds/Linux
+# Mac (Homebrew bash 5: macOS /bin/bash is 3.2)
+/opt/homebrew/bin/bash scripts/release59/publish-client-59.sh mac /Volumes/UE59Mac/UnrealEngine/UnrealTournament/Saved/StagedBuilds/Mac
+# Windows (Git-Bash/WSL)
+scripts/release59/publish-client-59.sh win64 G:/UE59/UnrealTournament/Saved/StagedBuilds/Windows
+```
+
+The dry run prints the exact `UT_RELEASE_BASE=file://... bash docs/install.sh --line 5.9 --nightly` line to
+install it from the local tree (soft mode warns that it is unsigned). When it looks right, publish for real.
+This needs `~/.ghcr_token` (or `UT_GH_TOKEN`), `gh` logged in, and the signing key
+(`~/.config/ut4-release-signing/`, or `UT4_RELEASE_SIGNING_KEY`):
+
+```bash
+scripts/release59/publish-client-59.sh --publish linux <staged dir>
+scripts/release59/publish-maps-59.sh        linux /mnt/nvme/ut4/maps59-Linux          # dry run: names + sizes
+scripts/release59/publish-maps-59.sh --publish linux /mnt/nvme/ut4/maps59-Linux
+```
+
+What `--publish` does: creates `client-<plat>-store-59` and `client-<plat>-59-nightly` (prereleases) if missing;
+uploads only blocks the store does not have; writes `manifest.json`/`manifest.tsv`; uploads the bulk
+`ut4-client-<plat>.tar.zst.part-*` fallback; signs the build tag and the store. The maps script validates
+pak names (dash rule), skips paks already uploaded with the same size, then signs `maps-<plat>-v2`.
+Windows maps use `<plat>` = `win` (`publish-maps-59.sh win <dir>`).
+
+**Maps as they are built.** `maps-{linux,win,mac}-v2` already exist as prereleases (installers keep using v1 until
+the flip). Push paks as soon as they are cooked with the shared helper, which every agent uses (stock and
+converted maps alike):
+
+```bash
+scripts/publish-map-pak.sh linux /mnt/nvme/ut4/maps59-Linux/DM-Chill-LinuxNoEditor.pak [more.pak ...]   # upload + re-sign
+scripts/publish-map-pak.sh --no-sign win a.pak b.pak ; scripts/publish-map-pak.sh --sign-only win         # batch, then sign once
+scripts/publish-map-pak.sh --dry-run mac *.pak                                                            # validate only
+```
+
+It skips identical paks (by sha256), replaces changed ones, serialises signing with a lock, and re-signs if another
+agent's upload landed meanwhile, so the signed index (the checksum list) always covers every pak. It needs `gh` access to
+ut4-hub/ut4-install and the signing key on that machine (`~/.config/ut4-release-signing/`); on a build box without the key,
+copy the paks to the Mac and run it there.
+
+Overrides: `UT_PREFIX` (manifest path prefix; Linux default `Linux`, since 5.9 stages as `Linux/` and the
+installer launches `Linux/UnrealTournament.sh`), `UT_EXCLUDE`, `UT_SKIP_BULK=1`, `UT_SPLIT`.
+
+## 5. Test the nightly
+
+```bash
+# macOS / Linux
+curl -fsSL https://ut4-hub.github.io/ut4-install/install.sh | bash -s -- --line 5.9 --nightly        # install.command on macOS
+# Windows
+$env:UT_LINE="5.9"; $env:UT_CHANNEL="nightly"; irm https://ut4-hub.github.io/ut4-install/install.ps1 | iex
+```
+
+(These hit `main`: the 5.9-capable installers must be merged first. Until then run the file from the PR branch.)
+Checklist: the notice is shown; the folder is `UnrealTournament59`; an existing `UnrealTournament58` is
+byte-identical afterwards; `Release index signature OK` appears for `client-<plat>-59-nightly`, the store and
+`maps-<plat>-v2`; the game starts and loads a map from each of base and downloads; `ut4-play` logs in with
+`--auth exchange` (automatic for 5.9) and the client appears connected to the master; a 5.9 client sees the
+5.9 hub and not the 5.8 one (and the reverse). Run the repo's tests too:
+
+```bash
+/bin/bash tests/release59/run.sh && /bin/bash tests/signing/run.sh        # bash 3.2 and 5
+```
+
+## 6. Promote to stable
+
+```bash
+UT_LINE=5.9 scripts/promote-to-stable.sh linux       # client-<plat>-59-nightly -> client-<plat>-59-stable, then signs it
+UT_LINE=5.9 scripts/promote-to-stable.sh mac
+UT_LINE=5.9 scripts/promote-to-stable.sh win64
+```
+
+Without `UT_LINE` the script promotes the 5.8 channels, exactly as before. The block store is shared by
+both channels of one line, so promotion uploads no blocks.
+
+## 7. Flip the installer default to 5.9
+
+One line in each installer (the tests check that the diff is exactly one line):
+
+| File | Change |
+|---|---|
+| `docs/install.sh`, `docs/install.command` | `DEFAULT_LINE="5.8"` -> `DEFAULT_LINE="5.9"` |
+| `docs/install.ps1` | in the `param(` block: `$(if ($env:UT_LINE) { $env:UT_LINE } else { "5.8" })` -> `"5.9"` |
+
+Then merge. From that moment a plain `curl ... | bash` / `irm ... | iex` installs 5.9 stable into
+`UnrealTournament59`, and prints a note if it finds a 5.8 install ("untouched; run with `--line 5.8` to update it").
+5.8 stays reachable with `--line 5.8` / `UT_LINE=5.8` / `-Line 5.8` and keeps getting its own releases.
+Before the flip: all three platforms' `client-<plat>-59-stable` and `maps-<plat>-v2` exist and are signed,
+the 5.9 hub is deployed (below), and the landing page (`docs/index.html`) text is updated.
+
+## 8. Servers
+
+* Image: `ghcr.io/ut4-hub/ut4-install:server-5.9`, built from `server/docker/` (PR #64; see its README for the build and
+  self-hosting on 5.9). The server cook is `bash /mnt/nvme/ut4/cook-59-full.sh server` on node2 (stages
+  `StagedBuilds/LinuxServer` with every map the hub can spawn, one ~930 MB pak); the image is built locally as
+  `server-5.9-dev` (about 1.2 GB) and pushed as `server-5.9` only after the nightly passes. Merge the gitops PR
+  only after that push, or the pod goes into ImagePullBackOff.
+* Cluster: a 5.9 hub runs **beside** the 5.8 hub (gitops `clusters/pi-cluster/ut4/`, playit range 1245-1248).
+  Cut-over: deploy the 5.9 hub when the 5.9 nightly is announced, keep the 5.8 hub running while 5.8 is the
+  installer default, and retire it (scale to 0, then delete) a few weeks after the flip. Quick-play needs at
+  least one always-on 5.9 server, because quick-play matches by build id.
+
+## Rollback
+
+* Bad nightly: re-run `publish-client-59.sh --publish` with the fixed build (manifest and parts are replaced,
+  the index is re-signed). Blocks are append-only and content addressed, so old ones are harmless.
+* Bad stable: promote an earlier nightly build again, or delete the `client-<plat>-59-stable` assets and re-publish.
+* Bad flip: revert the one-line change; people who already installed 5.9 keep it.
+* Signing key problems: docs/SIGNING.md.

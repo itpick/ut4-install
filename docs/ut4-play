@@ -26,6 +26,8 @@ SERVER="${UT4_PLAY_SERVER:-https://ut4.pick.haus}"
 UT_DIR_ARG=""
 OFFLINE=0 LOGOUT=0 DRYRUN=0
 AUTH_MODE="${UT4_PLAY_AUTH:-seed}"     # seed | exchange   (see docs/PLAY.md)
+AUTH_SET=0; [ -n "${UT4_PLAY_AUTH:-}" ] && AUTH_SET=1   # not set explicitly: 5.9 installs default to exchange (below)
+PREFER_LINE="${UT_LINE:-5.8}"          # which default install folder is tried first (58 or 59)
 SERVICE="ut4-play"
 # The UT4 game client's built-in OAuth client (same pair the client itself sends;
 # public, baked into the game and the master's seeded clients).
@@ -55,7 +57,8 @@ while [ $# -gt 0 ]; do
     --dry-run)  DRYRUN=1 ;;
     --server)   shift; [ $# -gt 0 ] || die "--server needs a URL"; SERVER="$1" ;;
     --dir)      shift; [ $# -gt 0 ] || die "--dir needs a path"; UT_DIR_ARG="$1" ;;
-    --auth)     shift; [ $# -gt 0 ] || die "--auth needs seed|exchange"; AUTH_MODE="$1" ;;
+    --auth)     shift; [ $# -gt 0 ] || die "--auth needs seed|exchange"; AUTH_MODE="$1"; AUTH_SET=1 ;;
+    --line)     shift; [ $# -gt 0 ] || die "--line needs 5.8|5.9"; PREFER_LINE="$1" ;;
     -h|--help)  usage; exit 0 ;;
     --)         shift; GAME_ARGS=("$@"); break ;;
     *)          die "unknown option: $1 (game arguments go after --)" ;;
@@ -73,14 +76,16 @@ OS="$(uname -s)"
 find_game() {
   local d cand here
   here="$(CDPATH='' cd -- "$(dirname -- "$0")" 2>/dev/null && pwd)"
-  for d in "$UT_DIR_ARG" "${UT_DIR:-}" "$here" "$HOME/UnrealTournament58"; do
+  local def1="$HOME/UnrealTournament58" def2="$HOME/UnrealTournament59"
+  case "$PREFER_LINE" in 5.9|59) def1="$HOME/UnrealTournament59"; def2="$HOME/UnrealTournament58" ;; esac
+  for d in "$UT_DIR_ARG" "${UT_DIR:-}" "$here" "$def1" "$def2"; do
     [ -n "$d" ] || continue
     if [ "$OS" = Darwin ]; then
       for cand in "$d/UnrealTournament.app" "$d/UnrealTournament58/UnrealTournament.app"; do
         [ -d "$cand" ] && { printf '%s' "$cand"; return 0; }
       done
     else
-      for cand in "$d/LinuxNoEditor/UnrealTournament.sh" "$d/UnrealTournament.sh"; do
+      for cand in "$d/LinuxNoEditor/UnrealTournament.sh" "$d/Linux/UnrealTournament.sh" "$d/UnrealTournament.sh"; do
         [ -f "$cand" ] && { printf '%s' "$cand"; return 0; }
       done
     fi
@@ -253,13 +258,18 @@ if [ "$LOGOUT" = 1 ]; then
   exit 0
 fi
 
+# Which game line is installed around <launch target>? The installers write <install dir>/.ut-line.
+game_line() { local d="$1" n; for n in 1 2 3; do d="$(dirname "$d")"; [ -f "$d/.ut-line" ] && { tr -d ' \r\n' < "$d/.ut-line"; return 0; }; done; return 1; }
+
 # ----------------------------------------------------------------------- launch
 GAME="$(find_game)" || {
   if [ -z "${UT4_PLAY_GAME_CMD:-}" ] && [ "$DRYRUN" = 0 ]; then
-    die "UT4 install not found. Set UT_DIR or pass --dir <install dir> (default ~/UnrealTournament58)."
+    die "UT4 install not found. Set UT_DIR or pass --dir <install dir> (default ~/UnrealTournament58, else ~/UnrealTournament59)."
   fi
   GAME=""
 }
+# UE 5.9 clients honour -AUTH_TYPE=exchangecode: use it unless --auth / UT4_PLAY_AUTH said otherwise.
+if [ "$AUTH_SET" = 0 ] && [ -n "$GAME" ] && [ "$(game_line "$GAME" || true)" = 5.9 ]; then AUTH_MODE=exchange; fi
 
 launch() {   # launch <extra game args...>
   local args=("$@")

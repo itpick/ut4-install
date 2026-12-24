@@ -9,6 +9,8 @@ param([string]$Platform, [string]$BuildTag, [string]$InstallDir)
 $ErrorActionPreference = "Stop"
 $Repo     = if ($env:UT_REPO) { $env:UT_REPO } else { "ut4-hub/ut4-install" }
 $StoreTag = "client-$Platform-store"
+# UE 5.9 line: client-<plat>-59-<channel> builds live in their own block store (docs/RELEASE-5.9.md)
+if ($BuildTag -like "client-$Platform-59-*") { $StoreTag = "client-$Platform-store-59" }
 $DlBase   = if ($env:UT_RELEASE_BASE) { $env:UT_RELEASE_BASE } else { "https://github.com/$Repo/releases/download" }   # UT_RELEASE_BASE: test hook
 $Par      = if ($env:UT_PAR) { [int]$env:UT_PAR } else { 6 }
 # Optional self-hosted mirror (CDN/origin) tried first for the manifest + every block, with

@@ -9,6 +9,15 @@
 #
 # Re-runnable + incremental: unchanged files upload nothing (their blocks already
 # exist in the store). Requires: bash, jq, curl, sha256sum, split. Token in ~/.ghcr_token
+#
+# UE 5.9 line: a build label starting with "59-" (59-nightly, 59-stable) publishes into its OWN
+# store, client-<plat>-store-59, so the 5.8 store/tags are never touched (docs/RELEASE-5.9.md).
+#
+# Env: UT_EXCLUDE   extra space-separated file-name globs to leave out (always excludes *.pdb)
+#      UT_DRY_RUN=1 upload nothing and touch no release: hash + split everything and write the
+#                   manifests and the blocks to $UT_DRY_OUT (default ./dryrun-<plat>-<build>) as
+#                   a file:// release tree  <out>/<tag>/<asset>  that the installers can read
+#                   (UT_RELEASE_BASE / UT_DOWNLOAD_BASE). No token needed.
 set -u
 # declare -A below needs bash 4+; macOS /bin/bash is 3.2, where it fails and the script limps on
 [ "${BASH_VERSINFO[0]}" -ge 4 ] || { echo "X needs bash 4+ (on macOS run it with Homebrew bash)"; exit 1; }
@@ -18,14 +27,18 @@ STAGE="${1:?staged_dir}"; PLAT="${2:?platform}"; BUILD="${3:?build_label}"
 # e.g. Linux wraps the client in LinuxNoEditor/, so pass PREFIX=LinuxNoEditor.
 PREFIX="${4:-}"
 REPO=ut4-hub/ut4-install
+DRY="${UT_DRY_RUN:-0}"
 TOKEN="${UT_GH_TOKEN:-$(cat ~/.ghcr_token 2>/dev/null)}"
-[ -n "$TOKEN" ] || { echo "X no token (set UT_GH_TOKEN or ~/.ghcr_token)"; exit 1; }
-STORE_TAG="client-${PLAT}-store"
+[ -n "$TOKEN" ] || [ "$DRY" = 1 ] || { echo "X no token (set UT_GH_TOKEN or ~/.ghcr_token)"; exit 1; }
+STORE_SUF=store; case "$BUILD" in 59-*) STORE_SUF=store-59 ;; esac
+STORE_TAG="client-${PLAT}-${STORE_SUF}"
 BUILD_TAG="client-${PLAT}-${BUILD}"
 SPLIT=${UT_SPLIT:-1992294400}   # 1900 MiB, < GitHub's 2 GB asset cap (override for tests)
 API="https://api.github.com/repos/$REPO"
 UP="https://uploads.github.com/repos/$REPO"
 TMP=$(mktemp -d); trap 'rm -rf "$TMP"' EXIT
+OUT="${UT_DRY_OUT:-./dryrun-${PLAT}-${BUILD}}"
+if [ "$DRY" = 1 ]; then OUT="$(mkdir -p "$OUT" && cd "$OUT" && pwd)"; mkdir -p "$OUT/$STORE_TAG" "$OUT/$BUILD_TAG"; fi
 
 GH()  { curl -s -H "Authorization: token $TOKEN" "$@"; }
 say() { echo "[$(date +%T)] $*"; }
@@ -38,6 +51,7 @@ command -v jq >/dev/null || { echo "X jq required"; exit 1; }
 
 ensure_release() {  # <tag> [prerelease] -> echoes release id
   local tag="$1" pre="${2:-false}" rid
+  [ "$DRY" = 1 ] && { echo "dry:$tag"; return; }
   rid=$(GH "$API/releases/tags/$tag" | jq -r '.id // empty')
   [ -n "$rid" ] || rid=$(GH -X POST "$API/releases" \
         -d "{\"tag_name\":\"$tag\",\"name\":\"$tag\",\"prerelease\":$pre}" | jq -r '.id // empty')
@@ -49,6 +63,7 @@ ensure_release() {  # <tag> [prerelease] -> echoes release id
 # that were already in the store).
 list_asset_names() {  # <release_id>
   local rid="$1" page=1 resp names
+  [ "$DRY" = 1 ] && return 0
   while :; do
     resp=$(GH "$API/releases/$rid/assets?per_page=100&page=$page")
     printf '%s' "$resp" | jq -e 'type=="array"' >/dev/null 2>&1 \
@@ -64,6 +79,7 @@ list_asset_names() {  # <release_id>
 # so a page-1-only lookup missed most of them).
 asset_id() {  # <release_id> <name>
   local rid="$1" name="$2" page=1 resp id
+  [ "$DRY" = 1 ] && return 0
   while :; do
     resp=$(GH "$API/releases/$rid/assets?per_page=100&page=$page")
     printf '%s' "$resp" | jq -e 'type=="array" and length > 0' >/dev/null 2>&1 || return 0
@@ -75,6 +91,7 @@ asset_id() {  # <release_id> <name>
 
 upload_asset() {  # <release_id> <name> <filepath>  (stall-resilient + delete-then-retry)
   local rid="$1" name="$2" fp="$3" code aid att
+  if [ "$DRY" = 1 ]; then cp -f "$fp" "$OUT/${rid#dry:}/$name"; return 0; fi
   for att in 1 2 3 4 5 6; do
     # --speed-limit/--speed-time abort a stalled connection (<50 KB/s for 30s) so we
     # retry on a fresh socket instead of hanging forever (GitHub uploads can wedge).
@@ -148,7 +165,9 @@ while IFS= read -r f; do
   # what the installers parse, so they need no jq (stock macOS ships none). xbit=1 => +x.
   bcsv="$(IFS=,; printf '%s' "${blocks[*]-}")"; [ -n "$bcsv" ] || bcsv="-"   # sentinel: empty file has no blocks; avoids an empty TSV field that read(IFS=tab) collapses
   printf '%s\t%s\t%s\t%s\t%s\n' "$rel" "$sha" "$size" "$bcsv" "$xb" >> "$TMP/files.tsv"
-done < <(find "$STAGE" -type f ! -name '*.pdb' | LC_ALL=C sort)   # newline-delimited: portable (macOS sort lacks -z); UE paths have no newlines
+done < <(
+  fargs=(! -name '*.pdb'); for g in ${UT_EXCLUDE:-}; do fargs+=(! -name "$g"); done
+  find "$STAGE" -type f "${fargs[@]}" | LC_ALL=C sort)   # newline-delimited: portable (macOS sort lacks -z); UE paths have no newlines
 
 say "files=$NFILES  new blocks uploaded=$NEW  reused=$SKIP"
 
@@ -166,15 +185,19 @@ BUILD_ID=$(ensure_release "$BUILD_TAG"); [ -n "$BUILD_ID" ] || { echo "X could n
 # reads "unsigned" (tolerated in soft mode) rather than "signed but wrong" (a hard failure for
 # installers) until the new index is signed below.
 for name in release-index.json release-index.json.sig; do
+  [ "$DRY" = 1 ] && break
   old=$(asset_id "$BUILD_ID" "$name"); [ -n "$old" ] && GH -X DELETE "$API/releases/assets/$old" >/dev/null
 done
 for name in manifest.json manifest.tsv; do
+  [ "$DRY" = 1 ] && break
   old=$(GH "$API/releases/$BUILD_ID/assets?per_page=100" | jq -r --arg n "$name" '.[]|select(.name==$n)|.id')
   [ -n "$old" ] && GH -X DELETE "$API/releases/assets/$old" >/dev/null
 done
 upload_asset "$BUILD_ID" "manifest.json" "$MANIFEST"          || { echo "X manifest.json upload failed"; exit 1; }
 upload_asset "$BUILD_ID" "manifest.tsv"  "$TMP/manifest.tsv"  || { echo "X manifest.tsv upload failed";  exit 1; }
 say "PUBLISH-OK $BUILD_TAG (manifest.json + manifest.tsv) -> store $STORE_TAG"
+
+if [ "$DRY" = 1 ]; then say "DRY-RUN OK: release tree in $OUT ($BUILD_TAG, $STORE_TAG); nothing uploaded, nothing signed"; exit 0; fi
 
 # Sign the build release (manifests + any bulk parts present) and the block store. See docs/SIGNING.md.
 # Needs the release signing key (UT4_RELEASE_SIGNING_KEY / UT_SIGN_KEY_FILE / ~/.config/ut4-release-signing).

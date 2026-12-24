@@ -1,0 +1,25 @@
+MAC full cook (run on the Mac that owns /Volumes/UE59Mac; HANDOFF TEXT ONLY, not run by the release-prep agent).
+Mirrors /Volumes/UE59Mac/logs/cook.sh (7-map cook, exit 0 in 6631 s). Two passes; pass 1 is the existing thin client,
+pass 2 fills Saved/Cooked/Mac with every stock map for per-map paks. Expect several hours for pass 2.
+
+cd /Volumes/UE59Mac/UnrealEngine
+COMMON='-project=/Volumes/UE59Mac/UnrealEngine/UnrealTournament/UnrealTournament.uproject -noP4 -platform=Mac -clientconfig=Development -skipbuild -nocompileeditor -IgnoreCookErrors -utf8output -nocrashreports -ini:Engine:[CookSettings]:CookProcessCount=1'
+DDC='-AdditionalCookerOptions=-DDC=Default -SharedDataCachePath=$HOME/mnt/ut4-ddc -nocrashreports'
+
+# pass 1: thin client (unchanged from the 7-map cook)
+./Engine/Build/BatchFiles/RunUAT.sh BuildCookRun $COMMON -cook -stage -pak "-map=UT-Entry+DM-Outpost23+DM-Chill+DM-BioTower+CTF-Face+CTF-TitanPass+FR-Fort" "$DDC" > /Volumes/UE59Mac/logs/cook.log 2>&1
+
+# pass 2: cook ALL stock maps (no stage), keeps pass-1 output (-iterate); staged build is untouched
+./Engine/Build/BatchFiles/RunUAT.sh BuildCookRun $COMMON -cook -iterate "-map=UT-Entry+DM-Outpost23+DM-Chill+DM-BioTower+CTF-Face+CTF-TitanPass+FR-Fort+CTF-Artifact+CTF-Bigrock+CTF-CrashSite+CTF-Dam+CTF-EyeofRa+CTF-Lance+CTF-LostTomb+CTF-Mine+CTF-Plaza+CTF-Quick+CTF-Volcano+DM-Cannon+DM-Column+DM-Deadfall+DM-DeckTest+DM-Disco+DM-DiscoTeam+DM-Focus+DM-Kapow+Dm-Mantle+DM-Overlord+DM-Pyre+DM-RGB+DM-Sand+DM-SidCastle+DM-Solo+DM-Spacer+DM-Temple+DM-Vortex+DM-Zebulon+/Game/RestrictedAssets/Maps/WIP/FR-Blackstone+FR-Heist+FR-HighRoad+FR-Loh+FR-MeltDown" "$DDC" > /Volumes/UE59Mac/logs/cook-full.log 2>&1
+
+# pass 3: DM-Underland alone (known crasher per docs/PORT-DEBT.md; a crash here does not hurt passes 1-2)
+./Engine/Build/BatchFiles/RunUAT.sh BuildCookRun $COMMON -cook -iterate "-map=DM-Underland" "$DDC" > /Volumes/UE59Mac/logs/cook-underland.log 2>&1
+
+# per-map paks (bash 3.2 ok, macOS md5): 
+E=/Volumes/UE59Mac/UnrealEngine OUT=/Volumes/UE59Mac/maps59-Mac bash build-all-paks-59.sh Mac
+#   (build-all-paks-59.sh and maps-59.txt come from scripts/release59/; UnrealPak = Engine/Binaries/Mac/UnrealPak, VER=59000000, suffix MacNoEditor)
+Universal builds: the cook is per target platform "Mac"; a Universal binary changes only the build/stage step, not the cook.
+
+Note: FR-Blackstone is passed as /Game/RestrictedAssets/Maps/WIP/FR-Blackstone because the bare name is ambiguous with /Game/RecoveredMaps/FR-Blackstone
+(the cooker then skips it with "Multiple packages found"). Regenerate the -map strings from maps-59.txt with:
+  DRY_RUN=1 MAPS_FILE=maps-59.txt E=/tmp bash cook-59-full.sh client   (prints BASE= / ALL= / RISKY=; skip the docker/DDC lines on the Mac)

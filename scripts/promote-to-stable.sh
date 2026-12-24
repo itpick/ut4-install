@@ -14,15 +14,19 @@
 #   platform       mac | linux | win64
 #   source_channel any channel tag suffix (default nightly); e.g. `5.8` for the
 #                  one-time initial pin from the legacy client-<plat>-5.8 releases.
+#
+# UE 5.9 line: UT_LINE=5.9 promotes client-<plat>-59-nightly -> client-<plat>-59-stable (the 5.8
+# stable/nightly releases are never touched). Without UT_LINE it behaves exactly as before.
 set -u
 PLAT="${1:?usage: promote-to-stable.sh <mac|linux|win64> [source_channel]}"
-SRC_CH="${2:-nightly}"
+LINE_PFX=""; case "${UT_LINE:-5.8}" in 5.9|59) LINE_PFX="59-" ;; esac
+SRC_CH="${2:-${LINE_PFX}nightly}"
 REPO="${UT_REPO:-ut4-hub/ut4-install}"
 TOKEN="${UT_GH_TOKEN:-$(cat ~/.ghcr_token 2>/dev/null)}"
 [ -n "$TOKEN" ] || { echo "X no token (set UT_GH_TOKEN or ~/.ghcr_token)"; exit 1; }
 
 SRC_TAG="client-${PLAT}-${SRC_CH}"
-DST_TAG="client-${PLAT}-stable"
+DST_TAG="client-${PLAT}-${LINE_PFX}stable"
 API="https://api.github.com/repos/$REPO"
 UP="https://uploads.github.com/repos/$REPO"
 GH()  { curl -s -H "Authorization: token $TOKEN" "$@"; }
@@ -97,9 +101,9 @@ fi
 
 if [ "$fail" = 0 ]; then
   # sign the promoted stable release (docs/SIGNING.md); UT_SIGN_REQUIRED=1 makes a failure fatal
-  if ! GH_TOKEN="${GH_TOKEN:-$TOKEN}" bash "$(cd "$(dirname "$0")" && pwd)/sign-release.sh" "$PLAT" stable; then
+  if ! GH_TOKEN="${GH_TOKEN:-$TOKEN}" bash "$(cd "$(dirname "$0")" && pwd)/sign-release.sh" "$PLAT" "${LINE_PFX}stable"; then
     if [ "${UT_SIGN_REQUIRED:-0}" = 1 ]; then echo "X signing failed (UT_SIGN_REQUIRED=1)"; exit 1; fi
-    say "WARNING: $DST_TAG NOT signed (soft-mode installers will warn). Re-run: scripts/sign-release.sh $PLAT stable"
+    say "WARNING: $DST_TAG NOT signed (soft-mode installers will warn). Re-run: scripts/sign-release.sh $PLAT ${LINE_PFX}stable"
   fi
 fi
 

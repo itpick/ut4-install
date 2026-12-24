@@ -12,6 +12,8 @@ set -u
 PLAT="${1:?platform}"; BUILD_TAG="${2:?build_tag}"; DEST="${3:?install_dir}"
 REPO="${UT_REPO:-ut4-hub/ut4-install}"
 STORE_TAG="client-${PLAT}-store"
+# UE 5.9 line: client-<plat>-59-<channel> builds live in their own block store (docs/RELEASE-5.9.md)
+case "$BUILD_TAG" in client-"${PLAT}"-59-*) STORE_TAG="client-${PLAT}-store-59" ;; esac
 DLBASE="${UT_RELEASE_BASE:-https://github.com/$REPO/releases/download}"   # UT_RELEASE_BASE: test hook (file:// ok)
 PAR="${UT_PAR:-6}"
 # Optional self-hosted mirror (CDN/origin) tried first for the manifest + every block, with

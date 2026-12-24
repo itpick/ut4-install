@@ -29,7 +29,12 @@ param(
   #   ut4-client-win64.tar.zst            (single file, if not split)
   #   ut4-client-win64.tar.zst.part-aa    ut4-client-win64.tar.zst.part-ab  ...
   [string]$DownloadBase = $(if ($env:UT_DOWNLOAD_BASE) { $env:UT_DOWNLOAD_BASE } else { "" }),
-  [string]$InstallDir   = $(if ($env:UT_DIR) { $env:UT_DIR } else { Join-Path $env:USERPROFILE "UnrealTournament58" }),
+  # Empty = the per-line default: %USERPROFILE%\UnrealTournament58 (5.8) or ...59 (5.9).
+  [string]$InstallDir   = $(if ($env:UT_DIR) { $env:UT_DIR } else { "" }),
+  # Game line (docs/RELEASE-5.9.md): "5.8" = the live UE 5.8 game; "5.9" = the UE 5.9 game, a FRESH install in
+  # its own folder that cannot play with 5.8.
+  # >>> THE FLIP: change the "5.8" below to "5.9" to make 5.9 the default for everyone. <<<
+  [string]$Line         = $(if ($env:UT_LINE) { $env:UT_LINE } else { "5.8" }),
   # Release channel: "stable" (default, pinned + tested) or "nightly" (latest dev build).
   # The client tag is client-win64-<channel>; the shared block store is client-win64-store.
   [string]$Channel      = $(if ($env:UT_CHANNEL) { $env:UT_CHANNEL } else { "stable" }),
@@ -41,6 +46,7 @@ param(
   [switch]$Stable,
   [switch]$NoMaps,
   [switch]$Details,
+  [switch]$AllowLineChange,   # let this run switch an existing install dir between 5.8 and 5.9 (or UT_ALLOW_LINE_CHANGE=1)
   [switch]$Force
 )
 
@@ -50,7 +56,7 @@ $ErrorActionPreference = "Stop"
 try { [Console]::OutputEncoding = [Text.Encoding]::UTF8 } catch {}
 $Archive      = "ut4-client-win64.tar.zst"
 $Exe          = "UnrealTournament.exe"
-$MapsTag      = "maps-win-v1"           # existing release with the per-map paks
+$MapsTag      = "maps-win-v1"           # existing release with the per-map paks (5.9: maps-win-v2, set below)
 $Repo         = "ut4-hub/ut4-install"
 $ClientPrefix = "client-win64-"         # release tags for Win64 client builds
 # -- release signing (docs/SIGNING.md) --------------------------------------
@@ -66,6 +72,15 @@ $RawBase = if ($env:UT_RAW_BASE) { $env:UT_RAW_BASE } else { "https://raw.github
 $ApiBase = if ($env:UT_API_BASE) { $env:UT_API_BASE } else { "https://api.github.com/repos/$Repo" }
 if ($env:UT_NO_MAPS -eq "1") { $NoMaps = $true }
 $WantMaps = -not $NoMaps
+if ($env:UT_ALLOW_LINE_CHANGE -eq "1") { $AllowLineChange = $true }
+$TagInfix = ""
+switch -Regex ($Line) {
+  '^(5\.8|58)$' { $Line = "5.8" }
+  '^(5\.9|59)$' { $Line = "5.9"; $TagInfix = "59-"; $MapsTag = "maps-win-v2" }   # client-win64-59-<channel>, maps-win-v2
+  default        { Write-Host "unknown game line '$Line' (use 5.8 or 5.9)"; exit 2 }
+}
+$InstallDirExplicit = [bool]$InstallDir
+if (-not $InstallDir) { $InstallDir = Join-Path $env:USERPROFILE ("UnrealTournament" + ($Line -replace '\.','')) }
 if ($Nightly) { $Channel = "nightly" }
 if ($Stable)  { $Channel = "stable" }
 # Make the install dir absolute: [IO.File]::Create and the curl.exe child processes resolve a
@@ -144,14 +159,15 @@ function Menu-Pick {
 # client-win64-nightly with -Nightly).
 function Resolve-DownloadBase {
   if ($DownloadBase) { return $DownloadBase }
-  return "https://github.com/$Repo/releases/download/${ClientPrefix}${Channel}"
+  $rb = if ($env:UT_RELEASE_BASE) { $env:UT_RELEASE_BASE } else { "https://github.com/$Repo/releases/download" }   # UT_RELEASE_BASE: test hook
+  return "$rb/${ClientPrefix}${TagInfix}${Channel}"
 }
 
 $tar = Get-Command tar -ErrorAction SilentlyContinue
 if (-not $tar) { Die "tar was not found. Windows 10 (1803+) and Windows 11 ship bsdtar; update Windows, or extract with 7-Zip." }
 
 $DownloadBase = Resolve-DownloadBase
-if (-not $DownloadBase) { $DownloadBase = "https://github.com/$Repo/releases/download/${ClientPrefix}stable" }
+if (-not $DownloadBase) { $DownloadBase = "https://github.com/$Repo/releases/download/${ClientPrefix}${TagInfix}stable" }
 
 # Content-addressed store wiring (incremental updates). $Plat from the client prefix;
 # $BuildTag is the resolved release tag. When the build publishes a manifest.json we
@@ -160,7 +176,8 @@ $BuildTag = ($DownloadBase -split '/')[-1]
 $Plat     = ($ClientPrefix -replace '^client-','') -replace '-$',''
 
 Write-Host ""
-Say "UT4 on Unreal Engine 5.8 - Windows installer"
+Say "UT4 on Unreal Engine $Line - Windows installer"
+Write-Host "    Game:        UE $Line" -ForegroundColor DarkGray
 Write-Host "    Install dir: $InstallDir" -ForegroundColor DarkGray
 Write-Host "    Channel:     $Channel$(if ($Channel -eq 'nightly') { '  (latest dev build - may be unstable)' })" -ForegroundColor DarkGray
 Write-Host "    Client src:  $DownloadBase" -ForegroundColor DarkGray
@@ -169,6 +186,28 @@ Write-Host "    $(if ($global:UTDetailed) { 'Showing detailed log (press d to hi
 Write-Host ""
 
 New-Item -ItemType Directory -Force -Path $InstallDir | Out-Null
+
+# ---- game line: notice + guard. An install dir belongs to ONE line: 5.9 is a fresh install that cannot
+# play with 5.8, so a 5.9 run never overwrites a 5.8 install (or the reverse) by accident.
+# .ut-line is written by this installer; a dir without it that holds a 5.8 install is "5.8" (legacy).
+$lineFile = Join-Path $InstallDir ".ut-line"
+$haveLine = ""
+if (Test-Path $lineFile) { $haveLine = ((Get-Content -LiteralPath $lineFile -Raw) -replace '\s','') }
+elseif ((Test-Path (Join-Path $InstallDir ".installed-manifest.tsv")) -or (Test-Path (Join-Path $InstallDir "UnrealTournament.exe"))) { $haveLine = "5.8" }
+if ($haveLine -and $haveLine -ne $Line) {
+  if ($AllowLineChange) { Warn "$InstallDir holds a UE $haveLine install; -AllowLineChange given, so it will be REPLACED by UE $Line (back up your settings first)." }
+  else { Die "$InstallDir already holds a UE $haveLine install, and this run would install UE $Line there.`n    UE 5.9 is a fresh install: it uses its own folder (default %USERPROFILE%\UnrealTournament59) and does not touch 5.8.`n    Re-run without UT_DIR/-InstallDir to use the default folder, pick another folder, or pass -AllowLineChange to replace it." }
+}
+Set-Content -LiteralPath $lineFile -Value $Line -Encoding ascii
+if ($Line -eq "5.9") {
+  Write-Host ""
+  Warn "UE 5.9 is a NEW major version of the game, installed fresh into $InstallDir."
+  Warn "  - 5.9 and 5.8 cannot play together: 5.9 clients only see 5.9 servers, and 5.8 clients only see 5.8 servers."
+  Warn "  - An existing UE 5.8 install is left exactly as it is (it is not updated or removed)."
+  $old58 = Join-Path $env:USERPROFILE "UnrealTournament58"
+  if ((-not $InstallDirExplicit) -and (Test-Path $old58)) { Warn "  - Found your 5.8 install at ${old58}: untouched. To update it instead, run with -Line 5.8 (UT_LINE=5.8)." }
+  Write-Host ""
+}
 $exePath = Join-Path $InstallDir $Exe
 
 # ---- signature verification setup: write the trust anchor, load the verify library ----
@@ -546,7 +585,8 @@ function Install-Play {
     # Start Menu shortcut: runs the helper in a console (it may need to ask for your login)
     $lnkDir = Join-Path $env:APPDATA "Microsoft\Windows\Start Menu\Programs"
     $ws = New-Object -ComObject WScript.Shell
-    $lnk = $ws.CreateShortcut((Join-Path $lnkDir "UT4 (signed in).lnk"))
+    $lnkName = if ($Line -eq "5.9") { "UT4 5.9 (signed in).lnk" } else { "UT4 (signed in).lnk" }   # never overwrite the 5.8 shortcut
+    $lnk = $ws.CreateShortcut((Join-Path $lnkDir $lnkName))
     $lnk.TargetPath = "powershell.exe"
     $lnk.Arguments = "-NoProfile -ExecutionPolicy Bypass -File `"$dest`" --dir `"$InstallDir`""
     $lnk.WorkingDirectory = $InstallDir
