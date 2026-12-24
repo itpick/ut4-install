@@ -248,7 +248,7 @@ fetch_part() {
     fi
     rm -f "$dest"
   fi
-  curl -fL --retry 3 --retry-delay 2 -C - -o "$dest" "$DOWNLOAD_BASE/$asset" >/dev/null 2>&1
+  curl -fL --retry 6 --retry-delay 2 --speed-limit 65536 --speed-time 45 -C - -o "$dest" "$DOWNLOAD_BASE/$asset" >/dev/null 2>&1
 }
 
 install_client() {
@@ -436,7 +436,7 @@ install_maps() {
       if [ -n "$want" ]; then [ "$(_fsize "$m_dest")" = "$want" ] && { detail "$m_name (have it)"; exit 0; }
       elif [ -s "$m_dest" ]; then detail "$m_name (have it)"; exit 0; fi
       rm -f "$m_dest.part"
-      if ! curl -fL --retry 3 --retry-delay 2 -o "$m_dest.part" "$u" >/dev/null 2>&1 \
+      if ! curl -fL --retry 6 --retry-delay 2 --speed-limit 65536 --speed-time 45 -o "$m_dest.part" "$u" >/dev/null 2>&1 \
          || { [ "$maps_signed" != 1 ] && [ -n "$want" ] && [ "$(_fsize "$m_dest.part")" != "$want" ]; }; then   # signed: the sha256 check below covers size too
         detail "failed: $m_name (skipping)"; rm -f "$m_dest.part"; echo "$m_name" >> "$mfails"; exit 0; fi
       if [ "$maps_signed" = 1 ] && ! ut_check_file "$m_dest.part" "$m_name" >/dev/null 2>&1; then

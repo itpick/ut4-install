@@ -325,7 +325,7 @@ function Install-Client {
         $url = Resolve-AssetUrl $asset
         $psi = New-Object System.Diagnostics.ProcessStartInfo
         $psi.FileName        = $curl
-        $psi.Arguments       = "-fL --retry 3 --retry-delay 2 -C - -o `"$out`" `"$url`""
+        $psi.Arguments       = "-fL --retry 6 --retry-delay 2 --speed-limit 65536 --speed-time 45 -C - -o `"$out`" `"$url`""
         $psi.UseShellExecute = $false
         $psi.CreateNoWindow  = $true
         $procs += [System.Diagnostics.Process]::Start($psi)
@@ -458,7 +458,7 @@ function Install-Maps {
       if ($curl) {
         $psi = New-Object System.Diagnostics.ProcessStartInfo
         $psi.FileName        = $curl
-        $psi.Arguments       = "-fL --retry 3 --retry-delay 2 -o `"$dest`" `"$url`""
+        $psi.Arguments       = "-fL --retry 6 --retry-delay 2 --speed-limit 65536 --speed-time 45 -o `"$dest`" `"$url`""
         $psi.UseShellExecute = $false
         $psi.CreateNoWindow  = $true
         $active += @{ proc = [System.Diagnostics.Process]::Start($psi); name = $a.name; dest = $dest; size = $a.size }
