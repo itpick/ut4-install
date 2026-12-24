@@ -634,5 +634,6 @@ if (Test-Path (Join-Path $InstallDir "ut4-play.ps1")) {
   Write-Host "    powershell -ExecutionPolicy Bypass -File `"$(Join-Path $InstallDir 'ut4-play.ps1')`"   (or Start Menu > UT4 (signed in))"
 }
 Write-Host ""
+if ($env:UT_NO_LAUNCH -eq "1") { exit 0 }   # automation / UT4-Hub-Installer.exe /S: do not prompt or launch
 $go = Read-Host "Launch the game now? [Y/n]"
 if ($go -notmatch '^[nN]') { Start-Process -FilePath $gameExe }

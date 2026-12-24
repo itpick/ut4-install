@@ -84,6 +84,15 @@ curl -fsSL https://ut4-hub.github.io/ut4-install/install.sh | bash
 irm https://ut4-hub.github.io/ut4-install/install.ps1 | iex
 ```
 
+**Windows .exe installer (alternative).** [`UT4-Hub-Installer.exe`](https://github.com/ut4-hub/ut4-install/releases/download/installer-win/UT4-Hub-Installer.exe)
+(sha256 in the `.sha256` file next to it) is a small NSIS setup that asks for UE 5.9 / 5.8, the folder and
+maps, then fetches the latest `install.ps1` and runs it in a PowerShell window (a copy bundled at build
+time is the fallback). Per-user, no admin. It isn't code-signed yet, so SmartScreen may warn: *More info →
+Run anyway*. Silent mode: `UT4-Hub-Installer.exe /S /LINE=5.9 /DIR=D:\Games\UT /NOMAPS` (log:
+`%TEMP%\UT4-Hub-Installer.log`; exit code is install.ps1's). No uninstaller by design: to remove the game,
+delete its folder (default `%USERPROFILE%\UnrealTournament59`) and the Start Menu "UT4 (signed in)" shortcut.
+Source: `installer/`, built by `.github/workflows/win-exe.yml`.
+
 > **macOS Gatekeeper note.** If you download the `install.command` *file* instead of using
 > the one-liner, macOS will block it (*"Apple could not verify… Not Opened"*) — the build is
 > signed ad-hoc, without a paid Apple notarization. Use the one-liner above, or approve the

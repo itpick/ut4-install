@@ -1,0 +1,60 @@
+name: Windows installer (.exe)
+
+# Builds UT4-Hub-Installer.exe (NSIS wrapper around docs/install.ps1) and publishes it to the
+# stable release tag `installer-win`:
+#   https://github.com/ut4-hub/ut4-install/releases/download/installer-win/UT4-Hub-Installer.exe
+# plus a .sha256 file. The exe fetches the latest install.ps1 from the site at run time and only
+# bundles a copy as a fallback, so rebuilds are only needed when the wrapper or that fallback changes.
+# This release is not covered by the signed release-index scheme (docs/SIGNING.md): that scheme pins
+# the assets of the client/maps releases the installers read from; the exe is a download for humans,
+# so the published sha256 is the integrity check. The exe itself runs install.ps1, which verifies
+# everything it downloads against the signed indexes.
+on:
+  push:
+    branches: [main]
+    paths:
+      - installer/**
+      - docs/install.ps1
+      - .github/workflows/win-exe.yml
+  workflow_dispatch:
+
+permissions:
+  contents: write   # create/update the installer-win release
+
+concurrency:
+  group: win-exe
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      TAG: installer-win
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install NSIS
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq nsis
+      - name: Build
+        run: |
+          set -euo pipefail
+          mkdir -p out
+          makensis -V2 -DPS1="$PWD/docs/install.ps1" -DOUTFILE="$PWD/out/UT4-Hub-Installer.exe" installer/UT4-Hub-Installer.nsi
+          cd out
+          sha256sum UT4-Hub-Installer.exe | tee UT4-Hub-Installer.exe.sha256
+      - uses: actions/upload-artifact@v4
+        with:
+          name: UT4-Hub-Installer
+          path: out/*
+      - name: Publish to release ${{ env.TAG }}
+        if: github.ref == 'refs/heads/main'
+        run: |
+          set -euo pipefail
+          sha=$(cut -d' ' -f1 out/UT4-Hub-Installer.exe.sha256)
+          notes="Windows installer for UT4 (UE 5.9 / 5.8). Wraps install.ps1; not code-signed yet (SmartScreen: More info > Run anyway). SHA-256: $sha (commit ${GITHUB_SHA::8}). Install page: https://ut4-hub.github.io/ut4-install/"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release edit "$TAG" --notes "$notes" --latest=false
+          else
+            gh release create "$TAG" --title "Windows installer (.exe)" --notes "$notes" --latest=false --target "$GITHUB_SHA"
+          fi
+          gh release upload "$TAG" out/UT4-Hub-Installer.exe out/UT4-Hub-Installer.exe.sha256 --clobber

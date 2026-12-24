@@ -119,6 +119,22 @@
   .secnote code{background:var(--bg2); padding:1px 6px; border-radius:5px; font-size:12px; color:#d6e2ff}
   .secnote strong{color:var(--ink)}
 
+  /* Windows .exe installer option */
+  .exebox{
+    display:none; margin:16px auto 0; max-width:560px; text-align:left;
+    background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:14px 16px;
+  }
+  .exebox.show{display:block}
+  .exebox h3{margin:0 0 4px; font-size:15px}
+  .exebox p{margin:6px 0 0; font-size:13px; line-height:1.5; color:var(--muted)}
+  .exebox .exe-btn{
+    display:inline-flex; align-items:center; gap:8px; margin-top:8px; padding:10px 16px; border-radius:10px;
+    background:var(--panel2); border:1px solid var(--accent); color:var(--ink); font-weight:700; font-size:14px; text-decoration:none;
+  }
+  .exebox .exe-btn:hover{background:var(--panel)}
+  .exebox code{background:var(--bg2); padding:1px 6px; border-radius:5px; font-size:12px; color:#d6e2ff; word-break:break-all}
+  .exebox strong{color:var(--ink)}
+
   /* Post-download run hint */
   .hint{
     display:none; margin:20px auto 0; max-width:560px; text-align:left;
@@ -202,6 +218,14 @@
           <code class="ol-cmd" id="olCmd"></code>
           <button class="ol-copy" id="olCopy" onclick="copyOneLiner()">Copy</button>
         </div>
+      </div>
+
+      <div class="exebox" id="exeBox">
+        <h3>Prefer a normal installer? Windows installer (.exe)</h3>
+        <p>A small setup program: pick UE 5.9 or 5.8, the folder and whether to get the maps, and it does the rest. No admin rights needed.</p>
+        <a class="exe-btn" id="exeBtn" href="https://github.com/ut4-hub/ut4-install/releases/download/installer-win/UT4-Hub-Installer.exe">⬇ Download UT4-Hub-Installer.exe</a>
+        <p>SHA-256: <code id="exeSha">see the <a href="https://github.com/ut4-hub/ut4-install/releases/download/installer-win/UT4-Hub-Installer.exe.sha256">.sha256 file</a></code></p>
+        <p><strong>The installer isn't code-signed yet</strong>, so Windows SmartScreen may say &ldquo;Windows protected your PC&rdquo;; choose <strong>More info → Run anyway</strong>. It downloads and runs the same <code>install.ps1</code> shown above.</p>
       </div>
 
       <p class="dl-alt" id="dlAlt"></p>
@@ -390,6 +414,9 @@ function render(){
   olWrap.classList.remove("primary");
   dlAlt.innerHTML = "";
   secNote.classList.remove("show"); secNote.innerHTML = "";
+  const exeBox = document.getElementById("exeBox");
+  exeBox.classList.toggle("show", currentOS === "windows");
+  if (currentOS === "windows") loadExeSha();
 
   if (currentOS && DOWNLOAD.os[currentOS]) {
     const os = DOWNLOAD.os[currentOS];
@@ -428,6 +455,19 @@ function render(){
     ).join("");
     olWrap.style.display = "none";
   }
+}
+
+let exeShaLoaded = false;
+function loadExeSha(){
+  // The release asset's digest comes from the GitHub API, so the hash shown here never goes stale.
+  if (exeShaLoaded) return; exeShaLoaded = true;
+  fetch("https://api.github.com/repos/ut4-hub/ut4-install/releases/tags/installer-win")
+    .then(r => r.ok ? r.json() : Promise.reject())
+    .then(j => {
+      const a = (j.assets || []).find(x => x.name === "UT4-Hub-Installer.exe");
+      const h = a && a.digest && a.digest.replace(/^sha256:/, "");
+      if (h) document.getElementById("exeSha").textContent = h;
+    }).catch(() => {});
 }
 
 function copyOneLiner(){
