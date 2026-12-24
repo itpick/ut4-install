@@ -226,6 +226,26 @@ if (-not $SigLib) {
   Warn "Could not load the signature verifier - continuing WITHOUT signature verification."
 }
 
+# -- download stall protection (docs/RELEASE-5.9.md) --------------------------------------------------------------
+# GitHub sometimes serves a connection at ~25 KB/s for hours while a fresh one runs at 30 MB/s. Curl-Spawn starts curl.exe so
+# that a transfer slower than UT_MIN_SPEED bytes/s (default 65536; 0 = off) for UT_STALL_TIME s (default 45) is aborted and
+# retried on a new connection (resuming with -C -); if that still fails ONE final plain attempt (no speed limit) runs, so
+# slow links still finish. A stall abort drops a marker file; callers halve their parallelism when they see it.
+function Curl-Spawn([string]$curl, [string]$curlArgs, [string]$marker) {
+  $min   = if ($env:UT_MIN_SPEED) { [int64]$env:UT_MIN_SPEED } else { 65536 }
+  $stall = if ($env:UT_STALL_TIME) { [int]$env:UT_STALL_TIME } else { 45 }
+  $psi = New-Object System.Diagnostics.ProcessStartInfo
+  $psi.UseShellExecute = $false; $psi.CreateNoWindow = $true
+  if ($min -le 0) { $psi.FileName = $curl; $psi.Arguments = "$curlArgs --retry 3 --retry-delay 2" }
+  else {
+    $prot  = "`"$curl`" $curlArgs --retry 6 --retry-delay 2 --speed-limit $min --speed-time $stall"
+    $plain = "`"$curl`" $curlArgs --retry 3 --retry-delay 2"
+    $psi.FileName = "cmd.exe"; $psi.Arguments = "/d /s /c `"$prot || (echo stall>`"$marker`" & $plain)`""
+  }
+  return [System.Diagnostics.Process]::Start($psi)
+}
+function Stall-Seen([string]$marker) { if (Test-Path -LiteralPath $marker) { Remove-Item -LiteralPath $marker -Force -ErrorAction SilentlyContinue; return $true }; return $false }
+$StallMarker = Join-Path $InstallDir ".ut-stall"; Remove-Item -LiteralPath $StallMarker -Force -ErrorAction SilentlyContinue
 function Url-Exists([string]$url) {
   try { Invoke-WebRequest -Uri $url -Method Head -UseBasicParsing -TimeoutSec 30 | Out-Null; return $true } catch { return $false }
 }
@@ -323,12 +343,7 @@ function Install-Client {
         if ($s -eq "") { $out = $final; $asset = $Archive }
         else           { $out = Join-Path $work "$Archive.$s"; $asset = "$Archive.$s" }
         $url = Resolve-AssetUrl $asset
-        $psi = New-Object System.Diagnostics.ProcessStartInfo
-        $psi.FileName        = $curl
-        $psi.Arguments       = "-fL --retry 6 --retry-delay 2 --speed-limit 65536 --speed-time 45 -C - -o `"$out`" `"$url`""
-        $psi.UseShellExecute = $false
-        $psi.CreateNoWindow  = $true
-        $procs += [System.Diagnostics.Process]::Start($psi)
+        $procs += Curl-Spawn $curl "-fL -C - -o `"$out`" `"$url`"" $StallMarker
         $parts += $out
       }
       # poll for a live byte-level progress bar instead of a blocking WaitForExit
@@ -456,17 +471,13 @@ function Install-Maps {
       $a = $todo.Dequeue(); $dest = Join-Path $pakdir.FullName $a.name; $url = $a.browser_download_url
       Remove-Item $dest -Force -ErrorAction SilentlyContinue
       if ($curl) {
-        $psi = New-Object System.Diagnostics.ProcessStartInfo
-        $psi.FileName        = $curl
-        $psi.Arguments       = "-fL --retry 6 --retry-delay 2 --speed-limit 65536 --speed-time 45 -o `"$dest`" `"$url`""
-        $psi.UseShellExecute = $false
-        $psi.CreateNoWindow  = $true
-        $active += @{ proc = [System.Diagnostics.Process]::Start($psi); name = $a.name; dest = $dest; size = $a.size }
+        $active += @{ proc = (Curl-Spawn $curl "-fL -o `"$dest`" `"$url`"" $StallMarker); name = $a.name; dest = $dest; size = $a.size }
       } else {
         try { Invoke-WebRequest -Uri $url -OutFile $dest -UseBasicParsing; $done++; Detail ("+ {0}" -f $a.name); Prog ([int](100 * $done / [Math]::Max($total,1))) ("$done / $total maps") }
         catch { Warn "Failed: $($a.name) (skipping)"; Remove-Item $dest -Force -ErrorAction SilentlyContinue }
       }
     }
+    if (Stall-Seen $StallMarker) { if ($par -gt 1) { $par = [int][Math]::Ceiling($par / 2) }; Detail "slow/stalled connection - downloading $par at a time" }
     if ($active.Count -gt 0) {
       Start-Sleep -Milliseconds 200
       foreach ($d in @($active | Where-Object { $_.proc.HasExited })) {

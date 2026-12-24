@@ -73,7 +73,7 @@ while [ $# -gt 0 ]; do
     --5.9|--59) LINE="5.9" ;;
     --5.8|--58) LINE="5.8" ;;
     --allow-line-change) ALLOW_LINE_CHANGE=1 ;;
-    -h|--help) echo "usage: install.sh [--no-maps] [--nightly|--stable|--channel <name>] [--line 5.8|5.9] [--details] [--dir <path>]"; exit 0 ;;
+    -h|--help) echo "usage: install.sh [--no-maps] [--nightly|--stable|--channel <name>] [--line 5.8|5.9] [--details] [--dir <path>]"; echo "  env: UT_MIN_SPEED=<bytes/s> abort+retry downloads slower than this for 45 s (default 65536; 0 = off), UT_LINE=5.8|5.9"; exit 0 ;;
     *) echo "unknown option: $1" >&2; exit 2 ;;
   esac
   shift
@@ -241,8 +241,23 @@ if curl -fsSL --connect-timeout 10 "$RAW_BASE/scripts/ut-verify.sh" -o "$INSTALL
 elif [ "$UT_REQUIRE_SIGNATURE" = 1 ]; then die "Could not load the signature verifier and UT_REQUIRE_SIGNATURE=1 - refusing to continue."
 else warn "Could not load the signature verifier - continuing WITHOUT signature verification."; fi
 
+UT_STALLF="${UT_STALLF:-$INSTALL_DIR/.ut-stall}"; rm -f "$UT_STALLF"
+# -- download stall protection (docs/RELEASE-5.9.md) -------------------------------------------------------------
+# GitHub sometimes serves a connection at ~25 KB/s for hours while a fresh one runs at 30 MB/s. dl() aborts a transfer
+# slower than UT_MIN_SPEED bytes/s for UT_STALL_TIME seconds and retries on a new connection (resuming with -C -); if
+# that still fails it makes ONE final plain attempt with no speed limit, so genuinely slow links still finish.
+# UT_MIN_SPEED=0 turns the protection off. A stall abort leaves a marker so callers halve their parallelism.
+UT_MIN_SPEED="${UT_MIN_SPEED:-65536}"; UT_STALL_TIME="${UT_STALL_TIME:-45}"
+dl() {   # dl <curl args...>
+  if [ "$UT_MIN_SPEED" -gt 0 ] 2>/dev/null; then
+    curl "$@" --retry 6 --retry-delay 2 --speed-limit "$UT_MIN_SPEED" --speed-time "$UT_STALL_TIME" && return 0
+    : > "$UT_STALLF" 2>/dev/null || true
+  fi
+  curl "$@" --retry 3 --retry-delay 2
+}
+
 http_ok() { curl -fsSL -I -o /dev/null "$1" 2>/dev/null; }
-fetch()   { say "Downloading $(basename "$2") ..."; curl -fL --retry 3 --retry-delay 2 -C - -o "$2" "$1" || die "Download failed: $1"; }
+fetch()   { say "Downloading $(basename "$2") ..."; dl -fL -C - -o "$2" "$1" || die "Download failed: $1"; }
 
 # fetch_part <asset_name> <dest>  - try the mirror first (short timeout, no resume: a stale
 # partial from a different origin must not be resumed into), fall back to GitHub on any miss.
@@ -256,7 +271,7 @@ fetch_part() {
     fi
     rm -f "$dest"
   fi
-  curl -fL --retry 6 --retry-delay 2 --speed-limit 65536 --speed-time 45 -C - -o "$dest" "$DOWNLOAD_BASE/$asset" >/dev/null 2>&1
+  dl -fL -C - -o "$dest" "$DOWNLOAD_BASE/$asset" >/dev/null 2>&1
 }
 
 install_client() {
@@ -437,7 +452,7 @@ install_maps() {
       if [ -n "$want" ]; then [ "$(_fsize "$m_dest")" = "$want" ] && { detail "$m_name (have it)"; exit 0; }
       elif [ -s "$m_dest" ]; then detail "$m_name (have it)"; exit 0; fi
       rm -f "$m_dest.part"
-      if ! curl -fL --retry 6 --retry-delay 2 --speed-limit 65536 --speed-time 45 -o "$m_dest.part" "$u" >/dev/null 2>&1 \
+      if ! dl -fL -C - -o "$m_dest.part" "$u" >/dev/null 2>&1 \
          || { [ "$maps_signed" != 1 ] && [ -n "$want" ] && [ "$(_fsize "$m_dest.part")" != "$want" ]; }; then   # signed: the sha256 check below covers size too
         detail "failed: $m_name (skipping)"; rm -f "$m_dest.part"; echo "$m_name" >> "$mfails"; exit 0; fi
       if [ "$maps_signed" = 1 ] && ! ut_check_file "$m_dest.part" "$m_name" >/dev/null 2>&1; then
@@ -452,7 +467,7 @@ install_maps() {
       detail "+ $m_name"
     ) &
     mpids+=("$!"); cnt=$((cnt+1)); launched=$((launched+1))
-    if [ "$cnt" -ge "$par" ]; then for p in "${mpids[@]}"; do wait "$p"; done; mpids=(); cnt=0; prog $((launched*100/total)) "$launched / $total maps"; fi
+    if [ "$cnt" -ge "$par" ]; then for p in "${mpids[@]}"; do wait "$p"; done; mpids=(); cnt=0; if [ -e "$UT_STALLF" ]; then rm -f "$UT_STALLF"; [ "$par" -gt 1 ] && par=$(( (par + 1) / 2 )); detail "slow/stalled connection - downloading $par at a time"; fi; prog $((launched*100/total)) "$launched / $total maps"; fi
   done <<EOF
 $urls
 EOF
