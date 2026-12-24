@@ -60,7 +60,7 @@ runcase() {
 \$ErrorActionPreference = 'Continue'
 Remove-Item -Recurse -Force '$WIN_DIR\\inst' -ErrorAction SilentlyContinue
 $envs
-\$env:UT_RELEASE_BASE='$BASE/rel'; \$env:UT_RAW_BASE='$BASE/repo'; \$env:UT_API_BASE='$BASE/api'; \$env:UT_DIR='$WIN_DIR\\inst'
+\$env:UT_RELEASE_BASE='$BASE/rel'; \$env:UT_RAW_BASE='$BASE/repo'; \$env:UT_API_BASE='$BASE/api'; \$env:UT_DIR='$WIN_DIR\\inst'; \$env:UT_LINE='5.8'
 \$env:UT_DOWNLOAD_BASE='$BASE/rel/$TAGUSED'
 \$o = & powershell.exe -NoProfile -ExecutionPolicy Bypass -File '$WIN_DIR\\install-test.ps1' $args 2>&1
 \$o | ForEach-Object { "\$_" }

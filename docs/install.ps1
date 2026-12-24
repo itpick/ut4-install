@@ -34,7 +34,7 @@ param(
   # Game line (docs/RELEASE-5.9.md): "5.8" = the live UE 5.8 game; "5.9" = the UE 5.9 game, a FRESH install in
   # its own folder that cannot play with 5.8.
   # >>> THE FLIP: change the "5.8" below to "5.9" to make 5.9 the default for everyone. <<<
-  [string]$Line         = $(if ($env:UT_LINE) { $env:UT_LINE } else { "5.8" }),
+  [string]$Line         = $(if ($env:UT_LINE) { $env:UT_LINE } else { "5.9" }),
   # Release channel: "stable" (default, pinned + tested) or "nightly" (latest dev build).
   # The client tag is client-win64-<channel>; the shared block store is client-win64-store.
   [string]$Channel      = $(if ($env:UT_CHANNEL) { $env:UT_CHANNEL } else { "stable" }),
