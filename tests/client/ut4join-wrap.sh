@@ -10,7 +10,7 @@
 # the run ends after UT4_JOIN_WALL seconds. Logs, screenshots and the saved config land in UT4_JOIN_OUT.
 set -uo pipefail
 CLIENT="${UT4_JOIN_CLIENT:?set UT4_JOIN_CLIENT to the installed client dir (has Engine/ and UnrealTournament/)}"
-OUT="${UT4_JOIN_OUT:?set UT4_JOIN_OUT}"; WALL="${UT4_JOIN_WALL:-420}"; IMAGE="${UT4_JOIN_IMAGE:-ut4-mapport-editor:latest}"
+OUT="${UT4_JOIN_OUT:?set UT4_JOIN_OUT}"; WALL="${UT4_JOIN_WALL:-420}"; IMAGE="${UT4_JOIN_IMAGE:-${UT4TEST_IMAGE:-ut4-mapport-editor:mesa24}}"
 NAME="ut4join-$$"
 URLARG=(); OTHER=()
 for a in "$@"; do case "$a" in -*) OTHER+=("$a") ;; *) URLARG+=("$a") ;; esac; done
