@@ -260,6 +260,8 @@ To undo a flip, change the same one line back; people who already installed 5.9 
   M_NecrisMale_Body_MASTER_ALT_RK (missing/NULL textures), M_FluidSmoke_Unlit (ParticleSubUV without a texture),
   M_TaccomPost (SceneColor in a non-surface material). Fix planned for 5.9.1 as an idempotent editor-Python content fixer
   applied before the release cook (it changes base-pak content, so it is a base pak republish on all three OSes).
+* **DM-Deadfall intermittent crash** (1 in 4 runs): `Assertion failed: !bPostEvaluatingAnimation` (engine `#if DO_CHECK checkf`, `SkeletalMeshComponent.cpp:3195`, PostAnimEvaluation re-entered for a character mesh); issue ut4-hub/UnrealTournament#9. We ship Development builds, where the check is fatal.
+* **5.9.1 list:** (1) the material fixer above; (2) decide the shipped configuration: ship Shipping, or Development with the `.debug`/`.sym` symbols kept for crash triage; (3) the Deadfall re-entrancy; (4) the base pak's missing `/MeshModelingToolsetExp` material.
 * **Rare startup SIGSEGV** in `FSlateTextureAtlas::CopyDataIntoSlot` (via `SUTStyle::Initialize`): 1 in ~73 logged runs, not
   reproduced on rerun; likely a one-off memory fault under load. Not release blocking.
 * The base pak lacks one editor-plugin material that `LineSetComponentMaterial` references
