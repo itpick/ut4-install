@@ -136,7 +136,7 @@ class H(http.server.BaseHTTPRequestHandler):
                 if not b: break
                 try: self.wfile.write(b)
                 except Exception: return
-                time.sleep(0.02 if size > 100000 else 0)      # ~200 KB/s for the big block, instant for small files
+                time.sleep(0.2 if size > 100000 else 0)       # ~20 KB/s for the big blocks, instant for small files
     def log_message(self, *a): pass
 http.server.ThreadingHTTPServer(('127.0.0.1', int(sys.argv[1])), H).serve_forever()
 PYEOF
@@ -145,7 +145,7 @@ PYEOF
     rm -rf "$W/d2"; mkdir -p "$W/d2"; printf 1 > "$W/d2/.st"
     ( cd "$ROOT" && env UT_RELEASE_BASE="http://127.0.0.1:$SPORT" UT_PAR=1 UT_STATEF="$W/d2/.st" "$@" bash scripts/sync-client.sh "$PLAT" "client-$PLAT-59-slow" "$W/d2" )
   }
-  expect "slow link: below-threshold speed still completes (fallback)" 0 SYNC UT_MIN_SPEED=1000000 UT_STALL_TIME=2
+  expect "slow link: below-threshold speed still completes (fallback)" 0 SYNC UT_MIN_SPEED=1000000 UT_STALL_TIME=1
   check "  ...both files intact"                   "[ \"\$(shasum -a 256 '$W/d2/SlowTest/slow1.bin' | cut -d' ' -f1)\" = '$SLOWSHA_1' ] && [ \"\$(shasum -a 256 '$W/d2/SlowTest/slow2.bin' | cut -d' ' -f1)\" = '$SLOWSHA_2' ]"
   logged "slow/stalled connection"
   expect "slow link: UT_MIN_SPEED=0 disables the protection" 0 SYNC UT_MIN_SPEED=0
