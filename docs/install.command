@@ -44,6 +44,17 @@ WANT_MAPS=1
 # Release channel: "stable" (default, pinned + tested) or "nightly" (latest dev build).
 # The client tag is client-mac-<channel>; the shared block store is client-mac-store.
 CHANNEL="${UT_CHANNEL:-stable}"
+# -- release signing (docs/SIGNING.md) -------------------------------------
+# Every release publishes release-index.json + .sig (OpenSSH Ed25519, namespace ut4-release).
+# This is the trust anchor: the public key(s) allowed to sign releases. Rotation = add a line.
+# SOFT mode (default): a release with no signature only warns. A signature that is present but
+# bad (invalid / expired / rolled back / wrong tag / hash mismatch) is ALWAYS fatal.
+# STRICT: UT_REQUIRE_SIGNATURE=1, or flip REQUIRE_SIG_DEFAULT to 1 once every channel is signed.
+REQUIRE_SIG_DEFAULT=0
+ALLOWED_SIGNERS='ut4-release namespaces="ut4-release" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIPYzGCetcM85V9zB7+EjX1muHBKhvcCDKjs92uLB/gz7 ut4-release-2026'
+# Where helper scripts / the GitHub API come from (override = test hooks; file:// works).
+RAW_BASE="${UT_RAW_BASE:-https://raw.githubusercontent.com/$REPO/main}"
+API_BASE="${UT_API_BASE:-https://api.github.com/repos/$REPO}"
 # ----------------------------------------------------------------------------
 
 while [ $# -gt 0 ]; do
@@ -165,6 +176,18 @@ echo
 
 mkdir -p "$INSTALL_DIR"; cd "$INSTALL_DIR"
 
+# ---- signature verification setup: write the trust anchor, load the verify library ----
+SIG_LIB=0; SIGNED=0
+export UT_REQUIRE_SIGNATURE="${UT_REQUIRE_SIGNATURE:-$REQUIRE_SIG_DEFAULT}"
+export UT_ALLOWED_SIGNERS="$INSTALL_DIR/.ut-allowed-signers"
+printf '%s\n' "$ALLOWED_SIGNERS" > "$UT_ALLOWED_SIGNERS"
+export UT_MIRROR_BASE="$MIRROR_BASE" UT_REPO="$REPO"
+if curl -fsSL --connect-timeout 10 "$RAW_BASE/scripts/ut-verify.sh" -o "$INSTALL_DIR/.ut-verify.sh" 2>/dev/null && [ -s "$INSTALL_DIR/.ut-verify.sh" ]; then
+  . "$INSTALL_DIR/.ut-verify.sh"; SIG_LIB=1
+  if ut_strict; then detail "Signature verification: STRICT (UT_REQUIRE_SIGNATURE=1)"; fi
+elif [ "$UT_REQUIRE_SIGNATURE" = 1 ]; then die "Could not load the signature verifier and UT_REQUIRE_SIGNATURE=1 - refusing to continue."
+else warn "Could not load the signature verifier - continuing WITHOUT signature verification."; fi
+
 http_ok() { curl -fsSL -I -o /dev/null "$1" 2>/dev/null; }
 fetch()   { say "Downloading $(basename "$2") ..."; curl -fL --retry 3 --retry-delay 2 -C - -o "$2" "$1" || die "Download failed: $1"; }
 
@@ -192,12 +215,16 @@ install_client() {
     detail "Incremental update available - syncing only changed files ..."
     mkdir -p "$INSTALL_DIR"
     local sc="$INSTALL_DIR/.sync-client.sh"
-    if curl -fsSL "https://raw.githubusercontent.com/$REPO/main/scripts/sync-client.sh" -o "$sc" 2>/dev/null; then
+    if curl -fsSL "$RAW_BASE/scripts/sync-client.sh" -o "$sc" 2>/dev/null; then
       start_key_watcher   # sync helper drives its own progress phases; reads the same $UT_STATEF
-      if UT_PAR="${UT_PAR:-6}" UT_MIRROR_BASE="$MIRROR_BASE" /bin/bash "$sc" "$PLAT" "$BUILD_TAG" "$INSTALL_DIR"; then
+      local src=0
+      UT_PAR="${UT_PAR:-6}" UT_MIRROR_BASE="$MIRROR_BASE" /bin/bash "$sc" "$PLAT" "$BUILD_TAG" "$INSTALL_DIR" || src=$?
+      if [ "$src" = 0 ]; then
         stop_key_watcher; end_phase; rm -f "$sc"; ok "Client up to date (incremental)."; return 0
       fi
       stop_key_watcher; end_phase
+      # 3 = the signed release index did not check out. Never fall back to the archive path for that.
+      [ "$src" = 3 ] && die "Release signature/hash verification failed - not installing. See docs/SIGNING.md."
       warn "Incremental sync failed - falling back to the full archive."
     else
       warn "Couldn't fetch the sync helper - falling back to the full archive."
@@ -220,7 +247,12 @@ install_client() {
     || die "The full-archive install needs zstd (stock macOS tar can't unpack .zst without it). Install it with 'brew install zstd' and re-run."
   local work="$INSTALL_DIR/.download"; mkdir -p "$work"
   local final="$work/$ARCHIVE"
-  local attempt parts
+  local attempt parts rc=0
+  if [ "$SIG_LIB" = 1 ]; then
+    ut_verify_index "$BUILD_TAG" "$INSTALL_DIR/.ut-seq" || rc=$?
+    [ "$rc" = 1 ] && die "Release signature verification failed - not installing. See docs/SIGNING.md."
+    [ "$rc" = 0 ] && { SIGNED=1; detail "Release index signature OK (sequence $UT_IDX_SEQ)"; }
+  fi
   for attempt in 1 2; do
     phase "Downloading UT4"; detail "Locating client parts ..."
     parts=(); local suffixes=() c1 c2 stop
@@ -272,15 +304,25 @@ The client release may not be uploaded yet - see the README for the manual (oras
     prog 100 "download complete"; detail "Fetched ${#parts[@]} file(s)."
 
     phase "Verifying files"
+    local sigbad=0 pp
+    if [ "$SIGNED" = 1 ]; then
+      detail "Checking parts against the signed index ..."
+      local want_names got_names
+      want_names=$(ut_idx_names | grep -F "$ARCHIVE" | sort || true)
+      got_names=$(for pp in "${parts[@]}"; do basename "$pp"; done | sort)
+      [ "$want_names" = "$got_names" ] || die "The client parts on the server do not match the signed index (expected: $(printf '%s' "$want_names" | tr '\n' ' ')). Re-run, or see docs/SIGNING.md."
+      for pp in "${parts[@]}"; do ut_check_file "$pp" "$(basename "$pp")" || sigbad=1; done
+    fi
     if [ ${#parts[@]} -gt 1 ]; then detail "Joining ${#parts[@]} parts ..."; cat "${parts[@]}" > "$final.joined"; mv "$final.joined" "$final"; fi
     prog 50 "checking archive integrity"
-    if ! command -v zstd >/dev/null || zstd -t "$final" >/dev/null 2>&1; then prog 100 "archive OK"; detail "Archive looks good."; break; fi
+    if [ "$sigbad" = 0 ] && { ! command -v zstd >/dev/null || zstd -t "$final" >/dev/null 2>&1; }; then prog 100 "archive OK"; detail "Archive looks good."; break; fi
 
     # Integrity failed - almost always stale/partial cached parts from an earlier
     # run: curl -C - resumes a full-size stale file and never refreshes it (e.g. after
     # the release was re-uploaded). Purge everything and re-download fresh, once.
     if [ "$attempt" = 1 ]; then
-      warn "Archive failed integrity check - purging cached parts and re-downloading fresh ..."
+      warn "Archive failed integrity check - purging cached parts and re-downloading fresh (from GitHub) ..."
+      MIRROR_BASE=""   # a stale/bad mirror copy must not be fetched again
       rm -f "$work/$ARCHIVE" "$work/$ARCHIVE".part-* "$final.joined"
     else
       die "Archive still failed integrity check after a clean re-download.
@@ -305,7 +347,7 @@ install_maps() {
   [ -n "$pakdir" ] || { warn "Couldn't find the app's Content/Paks dir - skipping maps."; return 0; }
 
   phase "Downloading maps"; detail "Fetching the full map set ($MAPS_TAG) ..."
-  local json; json=$(curl -fsSL "https://api.github.com/repos/$REPO/releases/tags/$MAPS_TAG") \
+  local json; json=$(curl -fsSL "$API_BASE/releases/tags/$MAPS_TAG") \
     || { warn "Couldn't reach the maps release - skipping."; return 0; }
 
   local sums="" sums_url
@@ -322,8 +364,15 @@ install_maps() {
            v ~ /\.pak$/ { print sz "\t" v; sz="" }' || true)
   [ -n "$urls" ] || { warn "No .pak assets found in $MAPS_TAG - skipping."; return 0; }
 
+  # Signed map index: only paks listed in it are installed, each checked against its signed sha256.
+  local maps_signed=0 mrc=0
+  if [ "$SIG_LIB" = 1 ]; then
+    ut_verify_index "$MAPS_TAG" "$INSTALL_DIR/.ut-seq" || mrc=$?
+    [ "$mrc" = 1 ] && die "Map release signature verification failed - not installing maps. See docs/SIGNING.md."
+    [ "$mrc" = 0 ] && { maps_signed=1; detail "Maps index signature OK (sequence $UT_IDX_SEQ)"; }
+  elif [ "$UT_REQUIRE_SIGNATURE" = 1 ]; then die "Cannot verify maps (verifier unavailable, UT_REQUIRE_SIGNATURE=1)."; fi
   local total par="${UT_MAP_PAR:-6}"; total=$(printf '%s\n' "$urls" | grep -c . || true)
-  local mfails="$INSTALL_DIR/.map-failures"; rm -f "$mfails"
+  local mfails="$INSTALL_DIR/.map-failures" msigf="$INSTALL_DIR/.map-sigfail" munl="$INSTALL_DIR/.map-unsigned"; rm -f "$mfails" "$msigf" "$munl"
   detail "Downloading $total map pak(s) (parallel x$par) ..."
   # bounded-parallel: each worker fetches one pak to <name>.part, checks its size (and md5 if
   # the release ships sums), then renames it into place - so a killed run never leaves a
@@ -335,12 +384,18 @@ install_maps() {
     [ -n "$u" ] || continue
     (
       m_name=$(basename "$u"); m_dest="$pakdir/$m_name"
+      if [ "$maps_signed" = 1 ]; then
+        [ -n "$(ut_idx_sha "$m_name")" ] || { echo "$m_name" >> "$munl"; exit 0; }
+        want=$(ut_idx_size "$m_name")
+      fi
       if [ -n "$want" ]; then [ "$(_fsize "$m_dest")" = "$want" ] && { detail "$m_name (have it)"; exit 0; }
       elif [ -s "$m_dest" ]; then detail "$m_name (have it)"; exit 0; fi
       rm -f "$m_dest.part"
       if ! curl -fL --retry 3 --retry-delay 2 -o "$m_dest.part" "$u" >/dev/null 2>&1 \
-         || { [ -n "$want" ] && [ "$(_fsize "$m_dest.part")" != "$want" ]; }; then
+         || { [ "$maps_signed" != 1 ] && [ -n "$want" ] && [ "$(_fsize "$m_dest.part")" != "$want" ]; }; then   # signed: the sha256 check below covers size too
         detail "failed: $m_name (skipping)"; rm -f "$m_dest.part"; echo "$m_name" >> "$mfails"; exit 0; fi
+      if [ "$maps_signed" = 1 ] && ! ut_check_file "$m_dest.part" "$m_name" >/dev/null 2>&1; then
+        detail "signed sha256 mismatch: $m_name"; rm -f "$m_dest.part"; echo "$m_name" >> "$msigf"; exit 0; fi
       if [ -n "$sums" ]; then
         m_want=$(printf '%s\n' "$sums" | grep -F "$m_name" | awk '{print $1}' | head -1 || true)
         if [ -n "$m_want" ]; then m_got=$(md5of "$m_dest.part")
@@ -358,6 +413,10 @@ EOF
   for p in ${mpids[@]+"${mpids[@]}"}; do wait "$p"; done   # bash 3.2 + set -u: a bare "${a[@]}" on an empty array is "unbound"
   stop_key_watcher
   prog 100 "$total / $total maps"; end_phase
+  if [ -s "$msigf" ]; then
+    die "Map pak(s) failed the signed-hash check (not installed): $(tr '\n' ' ' < "$msigf"). See docs/SIGNING.md."
+  fi
+  if [ -s "$munl" ]; then warn "$(grep -c . "$munl" || true) map pak(s) on the server are not in the signed index and were skipped: $(tr '\n' ' ' < "$munl")"; rm -f "$munl"; fi
   if [ -s "$mfails" ]; then
     warn "$(grep -c . "$mfails" || true) map pak(s) failed to download - re-run to retry: $(tr '\n' ' ' < "$mfails")"
     rm -f "$mfails"

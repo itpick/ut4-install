@@ -12,13 +12,13 @@ set -u
 PLAT="${1:?platform}"; BUILD_TAG="${2:?build_tag}"; DEST="${3:?install_dir}"
 REPO="${UT_REPO:-ut4-hub/ut4-install}"
 STORE_TAG="client-${PLAT}-store"
-DLBASE="https://github.com/$REPO/releases/download"
+DLBASE="${UT_RELEASE_BASE:-https://github.com/$REPO/releases/download}"   # UT_RELEASE_BASE: test hook (file:// ok)
 PAR="${UT_PAR:-6}"
 # Optional self-hosted mirror (CDN/origin) tried first for the manifest + every block, with
 # GitHub as the backup/source of truth (ut4-install#23). Off by default: empty = zero behavior
 # change. Layout must mirror GitHub Releases exactly: $UT_MIRROR_BASE/<tag>/<asset>.
 MIRROR_BASE="${UT_MIRROR_BASE:-}"
-TMP=$(mktemp -d); trap 'rm -rf "$TMP"' EXIT
+TMP=$(mktemp -d); trap 'rm -rf "$TMP"; ut_idx_cleanup 2>/dev/null' EXIT
 CACHE="$DEST/.blockcache"
 LOCAL="$DEST/.installed-manifest.tsv"
 TAB=$(printf '\t')
@@ -56,6 +56,18 @@ block_valid(){ [ -s "$1" ] || return 1; case "$2" in *.part-*) return 0;; *) [ "
 command -v curl >/dev/null 2>&1 || { echo "X curl is required"; exit 1; }
 mkdir -p "$DEST" "$CACHE"
 
+# Signed release index (docs/SIGNING.md). The signature library sits next to this script (the
+# installer fetches both); if an older installer didn't, fetch it here. Without the library or
+# a trust anchor (UT_ALLOWED_SIGNERS, exported by the installer) soft mode just warns.
+SIG_LIB=0; SIG_PATH=""
+for _l in "$(dirname "$0")/ut-verify.sh" "$DEST/.ut-verify.sh"; do
+  [ -s "$_l" ] && { SIG_PATH="$_l"; break; }
+done
+if [ -z "$SIG_PATH" ] && curl -fsSL --connect-timeout 10 "https://raw.githubusercontent.com/$REPO/main/scripts/ut-verify.sh" -o "$DEST/.ut-verify.sh" 2>/dev/null && [ -s "$DEST/.ut-verify.sh" ]; then
+  SIG_PATH="$DEST/.ut-verify.sh"
+fi
+if [ -n "$SIG_PATH" ]; then . "$SIG_PATH"; SIG_LIB=1; else ut_idx_cleanup() { :; }; fi
+
 # 1) fetch the chosen build's manifest (tab-separated: path \t sha256 \t size \t blocks-csv).
 # Mirror first (short timeout) if configured, falling back to GitHub.
 phase "Checking for updates"
@@ -65,6 +77,24 @@ if [ -n "$MIRROR_BASE" ] && curl -fsSL --connect-timeout 4 -o "$TMP/manifest.tsv
   got_manifest=1
 fi
 [ "$got_manifest" = 1 ] || curl -fsSL "$DLBASE/$BUILD_TAG/manifest.tsv" -o "$TMP/manifest.tsv" || { echo "X no manifest.tsv at $BUILD_TAG"; exit 1; }
+# 1b) verify the signed release index and pin the manifest to it. Anything signed-but-wrong
+# is fatal in both modes; an unsigned release only warns unless UT_REQUIRE_SIGNATURE=1.
+SIGNED=0
+if [ "$SIG_LIB" = 1 ]; then
+  rc=0; ut_verify_index "$BUILD_TAG" "$DEST/.ut-seq" || rc=$?
+  [ "$rc" = 1 ] && exit 3   # 3 = signature/hash failure: the installer must not fall back to another path
+  if [ "$rc" = 0 ]; then
+    SIGNED=1; detail "release index signature OK (sequence $UT_IDX_SEQ)"
+    if ! ut_check_file "$TMP/manifest.tsv" manifest.tsv 2>/dev/null; then
+      # a mirror may be stale: retry the manifest straight from GitHub before giving up
+      curl -fsSL "$DLBASE/$BUILD_TAG/manifest.tsv" -o "$TMP/manifest.tsv" 2>/dev/null && ut_check_file "$TMP/manifest.tsv" manifest.tsv || { echo "X manifest.tsv does not match the signed index - refusing to continue"; exit 3; }
+    fi
+  fi
+elif [ "${UT_REQUIRE_SIGNATURE:-0}" = 1 ]; then
+  echo "X signature verification unavailable (could not load ut-verify.sh) - refusing to continue (UT_REQUIRE_SIGNATURE=1)"; exit 3
+else
+  echo "! signature library unavailable - continuing WITHOUT signature verification" >&2
+fi
 NF=$(grep -c . "$TMP/manifest.tsv" | tr -d ' ')
 detail "manifest lists $NF files"
 prog 5 "$NF files in manifest"

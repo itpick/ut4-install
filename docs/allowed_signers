@@ -1,0 +1,2 @@
+# UT4 release signing keys (OpenSSH allowed_signers format). Add a line per key; see docs/SIGNING.md.
+ut4-release namespaces="ut4-release" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIPYzGCetcM85V9zB7+EjX1muHBKhvcCDKjs92uLB/gz7 ut4-release-2026

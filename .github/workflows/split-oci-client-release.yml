@@ -69,6 +69,14 @@ jobs:
       group: split-${{ matrix.tag }}
       cancel-in-progress: false
     steps:
+      - name: Check out scripts (for release signing)
+        uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            scripts
+            allowed_signers
+          sparse-checkout-cone-mode: false
+
       - name: Free up runner disk
         uses: jlumbroso/free-disk-space@main
         with:
@@ -93,6 +101,7 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ matrix.tag }}
+          UT4_RELEASE_SIGNING_KEY: ${{ secrets.UT4_RELEASE_SIGNING_KEY }}
           REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
@@ -126,6 +135,12 @@ jobs:
               --title "Client ${PLAT} (UE5.8) - auto-split" \
               --notes "Auto-split from \`ghcr.io/${REPO}:${TAG}\` by the split-oci-client-release workflow. The one-click installers download \`${ARCHIVE}.part-*\` and reassemble them (\`cat *.part-* > ${ARCHIVE}\`)."
           fi
+          # the release's old signed index is about to go stale: drop it so the release reads
+          # "unsigned" (tolerated by soft-mode installers) instead of "signed but wrong" (fatal);
+          # it is re-signed after the upload below
+          for a in release-index.json release-index.json.sig; do
+            gh release delete-asset "$REL" "$a" -R "$REPO" --yes 2>/dev/null || true
+          done
           # drop stale parts from a previous (possibly larger) build so a smaller
           # new client doesn't leave orphan part-XX assets behind
           for a in $(gh release view "$REL" -R "$REPO" --json assets -q '.assets[].name' 2>/dev/null | grep -E '\.part-[a-z]{2}$' || true); do
@@ -135,6 +150,14 @@ jobs:
 
           echo "::group::Upload parts"
           gh release upload "$REL" "${ARCHIVE}".part-* -R "$REPO" --clobber
+          echo "::endgroup::"
+
+          echo "::group::Sign release index"
+          if [ -n "${UT4_RELEASE_SIGNING_KEY:-}" ]; then
+            bash scripts/sign-release.sh "$PLAT" "5.8"
+          else
+            echo "::warning::UT4_RELEASE_SIGNING_KEY not set - release ${REL} left unsigned"
+          fi
           echo "::endgroup::"
 
           echo "Published: https://github.com/${REPO}/releases/tag/${REL}"

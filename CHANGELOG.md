@@ -14,8 +14,8 @@ and editor — was migrated to UE5.8 (C++20), then hardened with the changes bel
 
 ## Features & improvements
 
+- **Signed releases** — every release publishes a signed index (OpenSSH Ed25519) pinning the sha256 of each asset, with expiry and anti-rollback; installers verify it before downloading (soft mode while rolling out; `UT_REQUIRE_SIGNATURE=1` enforces it). See [docs/SIGNING.md](docs/SIGNING.md).
 - **`ut4-play` login helper** (optional, installed next to the game): signs in to the master server, keeps the login in the OS keychain, and launches the game already authenticated - see [docs/PLAY.md](docs/PLAY.md).
-
 - **Stable / nightly release channels** — the installer pins to a tested **stable** channel by default; opt into the latest dev build with `--nightly` / `-Nightly` / `UT_CHANNEL=nightly`. Both channels share one content-addressed block store, so switching downloads only what changed.
 - **In-game bug reporting** — "REPORT A BUG" in the menus uploads your log for an 8-char report id, plus opt-in anonymous crash-log reporting.
 - **Auto-login / remember-me** — remembers your account per login server and signs you back in automatically.

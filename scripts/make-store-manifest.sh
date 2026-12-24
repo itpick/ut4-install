@@ -162,6 +162,12 @@ say "manifest.json = $MSIZE bytes; manifest.tsv = $(wc -l < "$TMP/manifest.tsv" 
 
 # Publish both manifests to the per-build release (replace if present).
 BUILD_ID=$(ensure_release "$BUILD_TAG"); [ -n "$BUILD_ID" ] || { echo "X could not ensure build release"; exit 1; }
+# The old signed index no longer matches once the manifests change: drop it first so the release
+# reads "unsigned" (tolerated in soft mode) rather than "signed but wrong" (a hard failure for
+# installers) until the new index is signed below.
+for name in release-index.json release-index.json.sig; do
+  old=$(asset_id "$BUILD_ID" "$name"); [ -n "$old" ] && GH -X DELETE "$API/releases/assets/$old" >/dev/null
+done
 for name in manifest.json manifest.tsv; do
   old=$(GH "$API/releases/$BUILD_ID/assets?per_page=100" | jq -r --arg n "$name" '.[]|select(.name==$n)|.id')
   [ -n "$old" ] && GH -X DELETE "$API/releases/assets/$old" >/dev/null
@@ -169,3 +175,16 @@ done
 upload_asset "$BUILD_ID" "manifest.json" "$MANIFEST"          || { echo "X manifest.json upload failed"; exit 1; }
 upload_asset "$BUILD_ID" "manifest.tsv"  "$TMP/manifest.tsv"  || { echo "X manifest.tsv upload failed";  exit 1; }
 say "PUBLISH-OK $BUILD_TAG (manifest.json + manifest.tsv) -> store $STORE_TAG"
+
+# Sign the build release (manifests + any bulk parts present) and the block store. See docs/SIGNING.md.
+# Needs the release signing key (UT4_RELEASE_SIGNING_KEY / UT_SIGN_KEY_FILE / ~/.config/ut4-release-signing).
+# UT_SIGN_REQUIRED=1 turns a signing failure into a failed publish (use it once installers are strict).
+sign_rc=0
+SIGN="$(cd "$(dirname "$0")" && pwd)/sign-release.sh"
+for ch in "$BUILD" store; do
+  GH_TOKEN="${GH_TOKEN:-$TOKEN}" bash "$SIGN" "$PLAT" "$ch" || sign_rc=1
+done
+if [ "$sign_rc" != 0 ]; then
+  if [ "${UT_SIGN_REQUIRED:-0}" = 1 ]; then echo "X signing failed (UT_SIGN_REQUIRED=1)"; exit 1; fi
+  say "WARNING: release NOT signed (installers in soft mode will warn). Re-run: scripts/sign-release.sh $PLAT $BUILD"
+fi

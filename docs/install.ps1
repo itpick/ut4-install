@@ -53,6 +53,17 @@ $Exe          = "UnrealTournament.exe"
 $MapsTag      = "maps-win-v1"           # existing release with the per-map paks
 $Repo         = "ut4-hub/ut4-install"
 $ClientPrefix = "client-win64-"         # release tags for Win64 client builds
+# -- release signing (docs/SIGNING.md) --------------------------------------
+# Every release publishes release-index.json + .sig (OpenSSH Ed25519, namespace ut4-release).
+# Trust anchor = the public key(s) below; rotation = add a line. SOFT mode (default): a release
+# with no signature only warns. A signature that is present but bad (invalid / expired / rolled
+# back / wrong tag / hash mismatch) is ALWAYS fatal. STRICT: $env:UT_REQUIRE_SIGNATURE = "1",
+# or flip $RequireSigDefault to 1 once every channel is signed.
+$RequireSigDefault = 0
+$AllowedSigners = 'ut4-release namespaces="ut4-release" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIPYzGCetcM85V9zB7+EjX1muHBKhvcCDKjs92uLB/gz7 ut4-release-2026'
+# Where helper scripts / the GitHub API come from (override = test hooks; file:// works).
+$RawBase = if ($env:UT_RAW_BASE) { $env:UT_RAW_BASE } else { "https://raw.githubusercontent.com/$Repo/main" }
+$ApiBase = if ($env:UT_API_BASE) { $env:UT_API_BASE } else { "https://api.github.com/repos/$Repo" }
 if ($env:UT_NO_MAPS -eq "1") { $NoMaps = $true }
 $WantMaps = -not $NoMaps
 if ($Nightly) { $Channel = "nightly" }
@@ -160,6 +171,22 @@ Write-Host ""
 New-Item -ItemType Directory -Force -Path $InstallDir | Out-Null
 $exePath = Join-Path $InstallDir $Exe
 
+# ---- signature verification setup: write the trust anchor, load the verify library ----
+if (-not $env:UT_REQUIRE_SIGNATURE) { $env:UT_REQUIRE_SIGNATURE = "$RequireSigDefault" }
+$env:UT_ALLOWED_SIGNERS = Join-Path $InstallDir ".ut-allowed-signers"
+Set-Content -Path $env:UT_ALLOWED_SIGNERS -Value $AllowedSigners -Encoding ascii
+$env:UT_REPO = $Repo; if ($MirrorBase) { $env:UT_MIRROR_BASE = $MirrorBase }
+$SigLib = $false; $Signed = $false
+try {
+  $libtext = (Invoke-WebRequest -Uri "$RawBase/scripts/ut-verify.ps1" -UseBasicParsing).Content
+  if ($libtext -is [byte[]]) { $libtext = [Text.Encoding]::UTF8.GetString($libtext) }
+  . ([ScriptBlock]::Create($libtext)); $SigLib = $true
+} catch {}
+if (-not $SigLib) {
+  if ($env:UT_REQUIRE_SIGNATURE -eq '1') { Die "Could not load the signature verifier and UT_REQUIRE_SIGNATURE=1 - refusing to continue." }
+  Warn "Could not load the signature verifier - continuing WITHOUT signature verification."
+}
+
 function Url-Exists([string]$url) {
   try { Invoke-WebRequest -Uri $url -Method Head -UseBasicParsing -TimeoutSec 30 | Out-Null; return $true } catch { return $false }
 }
@@ -189,7 +216,7 @@ function Install-Client {
       # Propagate -MirrorBase into the in-process sync script even when it was passed as a
       # parameter rather than $env:UT_MIRROR_BASE (the script reads the env var directly).
       if ($MirrorBase) { $env:UT_MIRROR_BASE = $MirrorBase }
-      $sctext = (Invoke-WebRequest -Uri "https://raw.githubusercontent.com/$Repo/main/scripts/sync-client.ps1" -UseBasicParsing).Content
+      $sctext = (Invoke-WebRequest -Uri "$RawBase/scripts/sync-client.ps1" -UseBasicParsing).Content
       if ($sctext -is [byte[]]) { $sctext = [Text.Encoding]::UTF8.GetString($sctext) }
       $sb = [ScriptBlock]::Create($sctext)
       & $sb $Plat $BuildTag $InstallDir    # drives its own progress phases; shares $global:UTDetailed
@@ -198,6 +225,8 @@ function Install-Client {
       return
     } catch {
       End-Phase
+      # UT_SIGFAIL = the signed release index did not check out. Never fall back to another path for that.
+      if ($_.Exception.Message -like 'UT_SIGFAIL*') { Die "Release signature/hash verification failed - not installing ($($_.Exception.Message)). See docs/SIGNING.md." }
       Warn "Incremental sync failed ($($_.Exception.Message)) - falling back to the full archive."
     }
   }
@@ -212,6 +241,11 @@ function Install-Client {
   $final = Join-Path $work $Archive
   $curl  = (Get-Command curl.exe -ErrorAction SilentlyContinue).Source
 
+  if ($SigLib) {
+    $src = UT-Verify-Index $BuildTag (Join-Path $InstallDir ".ut-seq")
+    if ($src -eq 1) { Die "Release signature verification failed - not installing. See docs/SIGNING.md." }
+    if ($src -eq 0) { $script:Signed = $true; Detail "Release index signature OK (sequence $($global:UT_IdxSeq))" }
+  }
   # Locate -> download (parallel) -> join -> integrity-check, with one clean-retry.
   # A stale/partial cached part (curl -C - resumes a full-size stale file and never
   # refreshes it, e.g. after a re-upload) is purged and re-fetched fresh, once.
@@ -281,6 +315,14 @@ function Install-Client {
     Detail "Fetched $($parts.Count) file(s)."
 
     Phase "Verifying files"
+    $sigbad = $false
+    if ($script:Signed) {
+      Detail "Checking parts against the signed index ..."
+      $want = @($global:UT_IdxFiles.Keys | Where-Object { $_ -like "$Archive*" } | Sort-Object)
+      $gotn = @($parts | ForEach-Object { Split-Path $_ -Leaf } | Sort-Object)
+      if (($want -join ',') -ne ($gotn -join ',')) { Die "The client parts on the server do not match the signed index (expected: $($want -join ' ')). Re-run, or see docs/SIGNING.md." }
+      foreach ($pp in $parts) { if (-not (UT-Check-File $pp (Split-Path $pp -Leaf))) { $sigbad = $true } }
+    }
     if ($parts.Count -gt 1) {
       Detail "Joining $($parts.Count) parts ..."
       $sorted = $parts | Sort-Object
@@ -291,12 +333,14 @@ function Install-Client {
     }
 
     Prog 50 "checking archive integrity"
-    if ((Get-Item $final).Length -lt 1MB) { $bad = $true }
+    if ($sigbad) { $bad = $true }
+    elseif ((Get-Item $final).Length -lt 1MB) { $bad = $true }
     else { & tar --zstd -tf $final > $null 2>&1; $bad = ($LASTEXITCODE -ne 0) }
     if (-not $bad) { Prog 100 "archive OK"; Detail ("Archive looks good ({0} GB)." -f [math]::Round((Get-Item $final).Length/1GB,1)); break }
 
     if ($attempt -eq 1) {
-      Warn "Archive failed integrity check - purging cached parts and re-downloading fresh ..."
+      Warn "Archive failed integrity check - purging cached parts and re-downloading fresh (from GitHub) ..."
+      $script:MirrorBase = ""   # a stale/bad mirror copy must not be fetched again
       Remove-Item -Force -ErrorAction SilentlyContinue $final, "$final.joined"
       Get-ChildItem -Path $work -Filter "$Archive.part-*" -ErrorAction SilentlyContinue | Remove-Item -Force -ErrorAction SilentlyContinue
     } else {
@@ -322,7 +366,7 @@ function Install-Maps {
 
   Phase "Downloading maps"
   Detail "Fetching the full map set ($MapsTag) ..."
-  try { $rel = Invoke-RestMethod -Uri "https://api.github.com/repos/$Repo/releases/tags/$MapsTag" -Headers @{ "User-Agent" = "ut4-install" } -UseBasicParsing }
+  try { $rel = Invoke-RestMethod -Uri "$ApiBase/releases/tags/$MapsTag" -Headers @{ "User-Agent" = "ut4-install" } -UseBasicParsing }
   catch { Warn "Couldn't reach the maps release - skipping."; return }
 
   # Optional checksum manifest.
@@ -330,8 +374,21 @@ function Install-Maps {
   $sumAsset = $rel.assets | Where-Object { $_.name -match '(checksums|md5)' } | Select-Object -First 1
   if ($sumAsset) { try { $sums = (Invoke-WebRequest -Uri $sumAsset.browser_download_url -UseBasicParsing).Content } catch {} }
 
-  $paks = $rel.assets | Where-Object { $_.name -like '*.pak' }
-  if (-not $paks) { Warn "No .pak assets found in $MapsTag - skipping."; return }
+  $paks = @($rel.assets | Where-Object { $_.name -like '*.pak' })
+  if ($paks.Count -eq 0) { Warn "No .pak assets found in $MapsTag - skipping."; return }
+
+  # Signed map index: only paks listed in it are installed, each checked against its signed sha256.
+  $mapsSigned = $false
+  if ($SigLib) {
+    $mrc = UT-Verify-Index $MapsTag (Join-Path $InstallDir ".ut-seq")
+    if ($mrc -eq 1) { Die "Map release signature verification failed - not installing maps. See docs/SIGNING.md." }
+    if ($mrc -eq 0) {
+      $mapsSigned = $true; Detail "Maps index signature OK (sequence $($global:UT_IdxSeq))"
+      $unl = @($paks | Where-Object { -not $global:UT_IdxFiles.ContainsKey([string]$_.name) })
+      if ($unl.Count -gt 0) { Warn ("{0} map pak(s) on the server are not in the signed index and were skipped: {1}" -f $unl.Count, (($unl | ForEach-Object { $_.name }) -join ' ')) }
+      $paks = @($paks | Where-Object { $global:UT_IdxFiles.ContainsKey([string]$_.name) } | ForEach-Object { $_.size = $global:UT_IdxFiles[[string]$_.name].size; $_ })
+    }
+  } elseif ($env:UT_REQUIRE_SIGNATURE -eq '1') { Die "Cannot verify maps (verifier unavailable, UT_REQUIRE_SIGNATURE=1)." }
 
   $total = $paks.Count
   $par = if ($env:UT_MAP_PAR) { [int]$env:UT_MAP_PAR } else { 6 }
@@ -374,13 +431,25 @@ function Install-Maps {
     if ($active.Count -gt 0) {
       Start-Sleep -Milliseconds 200
       foreach ($d in @($active | Where-Object { $_.proc.HasExited })) {
-        $short = $d.size -and (Test-Path $d.dest) -and ((Get-Item $d.dest).Length -ne [int64]$d.size)
+        # (signed release: size/content are checked against the signed sha256 below, which is fatal)
+        $short = (-not $mapsSigned) -and $d.size -and (Test-Path $d.dest) -and ((Get-Item $d.dest).Length -ne [int64]$d.size)
         if ($d.proc.ExitCode -ne 0 -or $short) { Warn "Failed: $($d.name) (skipping)"; Remove-Item $d.dest -Force -ErrorAction SilentlyContinue }
         else { $done++; Detail ("+ {0}" -f $d.name) }
       }
       $active = @($active | Where-Object { -not $_.proc.HasExited })
       Prog ([int](100 * $done / [Math]::Max($total,1))) ("$done / $total maps")
     }
+  }
+  # signed sha256 check (sequential, local hashing). A pak that is signed-but-wrong is fatal:
+  # it is removed so a re-run re-fetches it, and the install stops.
+  if ($mapsSigned) {
+    $badSigned = @()
+    foreach ($a in $paks) {
+      $dest = Join-Path $pakdir.FullName $a.name
+      if (-not (Test-Path $dest)) { continue }
+      if (-not (UT-Check-File $dest $a.name)) { Remove-Item $dest -Force -ErrorAction SilentlyContinue; $badSigned += $a.name }
+    }
+    if ($badSigned.Count -gt 0) { Die "Map pak(s) failed the signed-hash check (removed, not installed): $($badSigned -join ' '). See docs/SIGNING.md." }
   }
   # md5 verify (sequential, local hashing); drop a bad file so a re-run re-fetches it
   if ($sums) {

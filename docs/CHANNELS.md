@@ -51,3 +51,9 @@ because the block store is shared. `DOWNLOAD_BASE` / `-DownloadBase` (or
 
 The one-time initial pin (2026-08-01) renamed the legacy `client-<plat>-5.8` releases to
 `client-<plat>-stable`; those `-5.8` tags are retired.
+
+## Signing
+
+Every channel release also carries `release-index.json` + `.sig` (see [SIGNING.md](SIGNING.md)). `make-store-manifest.sh`
+and `promote-to-stable.sh` sign automatically; anything else that changes a release must run
+`scripts/sign-release.sh <plat> <channel>` afterwards.
