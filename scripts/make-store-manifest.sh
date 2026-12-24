@@ -96,7 +96,7 @@ upload_asset() {  # <release_id> <name> <filepath>  (stall-resilient + delete-th
     # --speed-limit/--speed-time abort a stalled connection (<50 KB/s for 30s) so we
     # retry on a fresh socket instead of hanging forever (GitHub uploads can wedge).
     code=$(curl -s -o "$TMP/up.out" -w '%{http_code}' -X POST \
-      --connect-timeout 30 --speed-limit 51200 --speed-time 30 \
+      --connect-timeout 30 --speed-limit 51200 --speed-time "${UT_STALL_SECS:-180}" \
       -H "Authorization: token $TOKEN" -H "Content-Type: application/octet-stream" \
       --data-binary @"$fp" "$UP/releases/$rid/assets?name=$name")
     [ "$code" = "201" ] && return 0
