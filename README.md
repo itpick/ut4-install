@@ -218,6 +218,7 @@ packages). The editor is only needed to open/edit content; to just play, use the
 | macOS client (Universal — Intel + Apple Silicon) | 14 GB (≈16 GB extracted) | [`ghcr.io/ut4-hub/ut4-install:mac-5.8`](https://github.com/orgs/ut4-hub/packages/container/package/ut4-install) |
 | Windows client (Win64) | ~7.7 GB (≈10 GB extracted) | [`ghcr.io/ut4-hub/ut4-install:win64-5.8`](https://github.com/orgs/ut4-hub/packages/container/package/ut4-install) |
 | Dedicated server / hub (Linux) | ~2 GB | [`ghcr.io/ut4-hub/ut4-install:server-linux-5.8`](https://github.com/orgs/ut4-hub/packages/container/package/ut4-install) |
+| Dedicated server / hub (Linux), **UE 5.9** (not released yet; published as `server-5.9` once tested, network version 59000000, 5.9 clients only) | see `server/docker/README.md` | `ghcr.io/ut4-hub/ut4-install:server-5.9` |
 | Per-map paks (Linux) | ~2.3 GB total (40 maps) | [Release `maps-linux-v1`](https://github.com/ut4-hub/ut4-install/releases/tag/maps-linux-v1) |
 | Per-map paks (macOS) | ~2 GB total (40 maps) | [Release `maps-mac-v1`](https://github.com/ut4-hub/ut4-install/releases/tag/maps-mac-v1) |
 | Per-map paks (Windows) | ~2.4 GB total (40 maps) | [Release `maps-win-v1`](https://github.com/ut4-hub/ut4-install/releases/tag/maps-win-v1) |
