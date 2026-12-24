@@ -1,0 +1,84 @@
+# UT4 client test harness
+
+Automated smoke + render test for a **cooked UT4 client** on Linux and Windows. For every map it
+launches the client offline, drops into a bot match as a spectator, takes timed screenshots and
+frame-time samples, exits cleanly, and then decides PASS / WARN / FAIL automatically.
+
+```
+tests/client/
+  ut4test.sh        Linux runner      (docker + Mesa Vulkan by default, or --native)
+  ut4test.ps1       Windows runner    (D3D12 WARP for GPU-less VMs, or native GPU)
+  analyze.py        verdicts + summary.json + self-contained report.html (stdlib only)
+  make_baseline.py  builds baseline.json from a UE cook log
+  baseline.json     known cook-time errors (assets/patterns) so they are not reported as new
+  maps.txt          default map list
+```
+
+## Usage
+
+Linux (staged client dir has `Engine/` and `UnrealTournament/`):
+
+```sh
+tests/client/ut4test.sh [-o OUTDIR] [-r RUN_ID] [-s SECS] [-w WALL_SECS] [-i IMAGE] [-N] <client-dir> <maps.txt | Map[:Mode[:Bots]],...>
+# e.g.
+tests/client/ut4test.sh -o /mnt/nvme/ut4/clienttest /mnt/nvme/ut4/ue584/UnrealTournament/Saved/StagedBuilds/Linux tests/client/maps.txt
+tests/client/ut4test.sh <client-dir> DM-Outpost23,CTF-Face:CTF
+```
+
+Windows (PowerShell):
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File tests\client\ut4test.ps1 -ClientDir F:\ut4ct\client -Maps tests\client\maps.txt -Rhi warp
+# -Rhi warp (default) | d3d11warp | native      -Secs 60   -WallSec 600   -Offscreen $true
+```
+
+Output goes to `<OUTDIR>/<run-id>/`: `report.html` (screenshot thumbnails embedded, per-map verdict,
+log excerpts), `summary.json`, and per-map folders with the raw logs, screenshots and CSV profile.
+
+Map list format: `Map[:Mode[:BotFill]]`. Mode is inferred from the prefix (`DM-`, `CTF-`, `FR-` -> `FlagRun`).
+Mode `none` just opens the map (used for the menu map `UT-Entry`; image variance checks are relaxed
+because the menu UI is Slate and is not part of `HighResShot`).
+
+Exit status is non-zero if any map FAILs, so it can gate CI.
+
+## What a run does
+
+* Launch: `<Map>?Game=<mode>?BotFill=N?SpectatorOnly=1 -windowed -ResX=1280 -ResY=720 -nosound -unattended -NOSPLASH -log -nocrashreports -NoCrashReportClient -RenderOffscreen -benchmark -fps=30 -benchmarkseconds=<secs+12>`.
+  Fixed timestep makes the schedule deterministic: game time is frame-based even on slow software renderers.
+* Timed actions use the CSV profiler's frame-indexed console commands
+  (`-csvCaptureFrames=<frames> -csvExecCmds="frame:cmd,..."`): `HighResShot` at 1/3, 2/3 and the end of the window,
+  `obj list class=UTBot` / `class=UTCharacter` for evidence that bots/characters exist, and `ViewNextPlayer`
+  to keep the spectator camera on a bot. The CSV profile doubles as the frame-time source.
+  (A console `quit` is deliberately not used: it would discard the CSV; `-benchmarkseconds` ends the run.)
+* **Isolation**: Linux runs in a docker container with `--network none`; only the client dir is mounted (read-only,
+  `Saved/` is a per-map writable dir). Windows runs add outbound/inbound firewall block rules for the exe.
+  The crash reporter is disabled (`-nocrashreports`); no report can be uploaded.
+* Why `SpectatorOnly=1`: with a human player in the match, UT stays in "Pre-Game" until the player readies up
+  (a key press). A spectator lets the bots start the match by themselves and nothing can kill the camera.
+
+## Pass / fail rules (per map)
+
+FAIL (any):
+* client does not start (GPU/RHI init failure shown in detail) or the map never logs `LoadMap`
+* crash markers: `Fatal error`, `Assertion failed`, `Unhandled Exception`, `Caught signal`, `=== Critical error`,
+  device-lost, access violation; or 10+ `Ensure condition failed`
+* unclean exit (non-zero rc / no `LogExit: Exiting.`)
+* fewer than 2 screenshots pass the pixel checks: mean luminance too low / >85% near-black,
+  engine checkerboard / `WorldGridMaterial` look (near-grey frame dominated by two luma levels),
+  >2% magenta (default material) pixels, or no variance (flat colour)
+* no bots (`obj list class=UTBot` count 0) for game-mode maps
+
+WARN: new (not in the cook baseline) `LogMaterial` warnings/errors, missing package/asset lines or
+failed-import lines above thresholds; any ensure; individual flagged screenshots; avg fps < 5; no CSV.
+
+Counts are split into *known* (the asset or pattern is listed in `baseline.json`, derived from the cook log)
+and *new*. Rebuild the baseline from a fresh cook with
+`make_baseline.py <cook.log> baseline.json`. Thresholds live in `analyze.py` (`DEFAULT_CFG`) and can be
+overridden under `"thresholds"` in `baseline.json`.
+
+## Environment notes
+
+* Linux GPU in docker needs the render/video groups (`--group-add`, done automatically) and a Mesa Vulkan stack in the
+  image (`ut4-mapport-editor:mesa24`). The Intel Iris Xe passes the engine's Vulkan SM5 profile check; llvmpipe does not.
+* The harness only reads the client; never run it against a client dir you are about to ship (Windows runs write
+  `Saved/` inside the client dir; copy it first).
