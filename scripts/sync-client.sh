@@ -24,9 +24,15 @@ UT_STALLF="${UT_STALLF:-$DEST/.ut-stall}"; rm -f "$UT_STALLF"
 # UT_MIN_SPEED=0 turns the protection off. A stall abort leaves a marker so callers halve their parallelism.
 UT_MIN_SPEED="${UT_MIN_SPEED:-65536}"; UT_STALL_TIME="${UT_STALL_TIME:-45}"
 dl() {   # dl <curl args...>
+  local n=0 rc
   if [ "$UT_MIN_SPEED" -gt 0 ] 2>/dev/null; then
-    curl "$@" --retry 6 --retry-delay 2 --speed-limit "$UT_MIN_SPEED" --speed-time "$UT_STALL_TIME" && return 0
-    : > "$UT_STALLF" 2>/dev/null || true
+    while [ "$n" -lt 6 ]; do
+      curl "$@" --retry 2 --retry-delay 2 --speed-limit "$UT_MIN_SPEED" --speed-time "$UT_STALL_TIME"; rc=$?
+      [ "$rc" = 0 ] && return 0
+      [ "$rc" = 28 ] || break                     # not a stall abort (HTTP error, DNS, ...): go straight to the plain attempt
+      : > "$UT_STALLF" 2>/dev/null || true        # any stall abort: callers halve their parallelism
+      n=$((n + 1))
+    done
   fi
   curl "$@" --retry 3 --retry-delay 2
 }
