@@ -377,7 +377,7 @@ def evaluate(mdir, mapname, baseline, cfg):
     chk("no default-material fallbacks", not dmf, "%d materials render as engine default (checkerboard): %s" % (len(dmf), ", ".join(dmf[:8])), "warn")
     stot = L.get("script_warning_total", 0)
     chk("no blueprint script warning flood", stot < cfg["script_warn_max"],
-        "%d LogScript warnings; top: %s" % (stot, "; ".join("%s x%d in %s" % (w["msg"][22:90], w["count"], w["function"]) for w in L.get("script_warnings", [])[:2])), "warn")
+        "%d LogScript warnings; top: %s" % (stot, "; ".join("%s x%d in %s" % (w["msg"].replace("LogScript: Warning: ", "")[:80], w["count"], w["function"]) for w in L.get("script_warnings", [])[:2])), "warn")
     if fs and fs.get("avg_fps") is not None:
         chk("frame times present", True, "avg %.1f fps, p99 frame %.1f ms" % (fs["avg_fps"], fs["FrameTime"]["p99"]), always=True)
         chk("frame rate usable", fs["avg_fps"] >= cfg["min_fps_warn"], "avg %.1f fps" % fs["avg_fps"], "warn", always=True)
