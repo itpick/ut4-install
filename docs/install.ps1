@@ -533,9 +533,34 @@ function Find-GameExe {
   return $null
 }
 
+# Optional login helper (docs/PLAY.md): ut4-play.ps1 signs in to the master server (token kept in
+# Windows Credential Manager) and launches the game already authenticated. Best effort - a failure
+# never fails the install, and the normal launch below is unchanged.
+function Install-Play {
+  $base = if ($env:UT_PLAY_BASE) { $env:UT_PLAY_BASE } else { "https://ut4-hub.github.io/ut4-install" }
+  $dest = Join-Path $InstallDir "ut4-play.ps1"
+  try {
+    Invoke-WebRequest -Uri "$base/ut4-play.ps1" -OutFile "$dest.new" -UseBasicParsing
+    if ((Get-Content -LiteralPath "$dest.new" -TotalCount 1) -notmatch '^#') { throw "unexpected content" }
+    Move-Item -Force -LiteralPath "$dest.new" -Destination $dest
+    # Start Menu shortcut: runs the helper in a console (it may need to ask for your login)
+    $lnkDir = Join-Path $env:APPDATA "Microsoft\Windows\Start Menu\Programs"
+    $ws = New-Object -ComObject WScript.Shell
+    $lnk = $ws.CreateShortcut((Join-Path $lnkDir "UT4 (signed in).lnk"))
+    $lnk.TargetPath = "powershell.exe"
+    $lnk.Arguments = "-NoProfile -ExecutionPolicy Bypass -File `"$dest`" --dir `"$InstallDir`""
+    $lnk.WorkingDirectory = $InstallDir
+    $lnk.Save()
+  } catch {
+    Remove-Item -LiteralPath "$dest.new" -Force -ErrorAction SilentlyContinue
+    Warn "Couldn't set up the optional ut4-play login helper - skipping (see docs/PLAY.md)."
+  }
+}
+
 Install-Client
 Install-Maps
 Install-Prereqs
+Install-Play
 End-Phase
 
 $gameExe = Find-GameExe
@@ -550,6 +575,10 @@ Write-Host "    (needs a D3D11/D3D12-capable GPU)" -ForegroundColor DarkGray
 if ($gameExe -ne $exePath) {
   Write-Host "    Note: this is the real game exe under Binaries\Win64 - the top-level" -ForegroundColor DarkGray
   Write-Host "    UnrealTournament.exe is UE's prerequisite/launcher stub." -ForegroundColor DarkGray
+}
+if (Test-Path (Join-Path $InstallDir "ut4-play.ps1")) {
+  Write-Host "    Signed in to the master server (login kept in Windows Credential Manager):"
+  Write-Host "    powershell -ExecutionPolicy Bypass -File `"$(Join-Path $InstallDir 'ut4-play.ps1')`"   (or Start Menu > UT4 (signed in))"
 }
 Write-Host ""
 $go = Read-Host "Launch the game now? [Y/n]"
