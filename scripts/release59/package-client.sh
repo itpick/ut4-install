@@ -16,7 +16,7 @@ mkdir -p "$OUT"; OUT="$(cd "$OUT" && pwd)"
 ARCHIVE="ut4-client-${PLAT}.tar.zst"
 rm -f "$OUT/$ARCHIVE" "$OUT/$ARCHIVE".part-*
 EXC=(--exclude='*.pdb'); for g in ${UT_EXCLUDE:-}; do EXC+=(--exclude="$g"); done
-W=$(mktemp -d); trap 'rm -rf "$W"' EXIT
+W=$(mktemp -d "$OUT/.pkg.XXXXXX"); trap   # scratch next to the output (a small /tmp or quota-limited tmpfs broke big builds) 'rm -rf "$W"' EXIT
 if [ -n "$PREFIX" ]; then          # archive root = $PREFIX/ ; a symlink avoids GNU-only --transform
   ln -s "$(cd "$STAGE" && pwd)" "$W/$PREFIX"; ( cd "$W" && tar -h "${EXC[@]}" -cf - "$PREFIX" ) | zstd -T0 -3 -q -o "$W/a.zst"
 else
