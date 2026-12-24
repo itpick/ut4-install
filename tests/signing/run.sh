@@ -105,7 +105,7 @@ grep -q "^ALLOWED_SIGNERS='ut4-release namespaces=\"ut4-release\" $(cut -d' ' -f
 I() {  # installer run against the stub world
   rm -rf "$W/i"; mkdir -p "$W/i/Content/Paks"
   [ "$PLAT" = mac ] && mkdir -p "$W/i/UnrealTournament.app"
-  ( cd "$W" && DOWNLOAD_BASE="file://$R/$TAG" UT_RAW_BASE="file://$ROOT" UT_API_BASE="file://$W/api" UT_MAP_PAR=2 UT_DETAILS=1 INSTALL_DIR="$W/i" \
+  ( cd "$W" && UT_LINE=5.8 DOWNLOAD_BASE="file://$R/$TAG" UT_RAW_BASE="file://$ROOT" UT_API_BASE="file://$W/api" UT_MAP_PAR=2 UT_DETAILS=1 INSTALL_DIR="$W/i" \
       bash "$TRIM" </dev/null )
 }
 reset;                          expect "installer: signed client + signed maps"      0 I
@@ -138,7 +138,7 @@ sign "$R/$BT" "$PLAT" bulk >/dev/null 2>&1 || exit 2
 pristine
 B() {  # bulk install run
   rm -rf "$W/i"; mkdir -p "$W/i/Content/Paks"
-  ( cd "$W" && DOWNLOAD_BASE="file://$R/$BT" UT_RAW_BASE="file://$ROOT" UT_API_BASE="file://$W/api" UT_NO_MAPS=1 INSTALL_DIR="$W/i" bash "$TRIM" --no-maps </dev/null )
+  ( cd "$W" && UT_LINE=5.8 DOWNLOAD_BASE="file://$R/$BT" UT_RAW_BASE="file://$ROOT" UT_API_BASE="file://$W/api" UT_NO_MAPS=1 INSTALL_DIR="$W/i" bash "$TRIM" --no-maps </dev/null )
 }
 reset;                          expect "bulk: signed parts install"                  0 B
 [ -f "$W/i/LinuxNoEditor/blob.bin" ] || [ -d "$W/i/UnrealTournament.app" ] && ok "  ...archive extracted" || bad "  ...archive extracted" "nothing"

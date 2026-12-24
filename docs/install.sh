@@ -41,7 +41,7 @@ WANT_MAPS=1
 # "5.8" = the live UE 5.8 game. "5.9" = the UE 5.9 game: a FRESH install in its own folder with its
 # own tags/maps, and it cannot play with 5.8 (different network version).
 # >>> THE FLIP: change DEFAULT_LINE to "5.9" to make 5.9 what the installer gives people by default. <<<
-DEFAULT_LINE="5.8"
+DEFAULT_LINE="5.9"
 LINE="${UT_LINE:-$DEFAULT_LINE}"
 ALLOW_LINE_CHANGE=0               # --allow-line-change: let a run switch an existing install dir between lines
 # Release channel: "stable" (default, pinned + tested) or "nightly" (latest dev build).

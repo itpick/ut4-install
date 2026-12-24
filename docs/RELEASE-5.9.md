@@ -209,6 +209,18 @@ Then merge. From that moment a plain `curl ... | bash` / `irm ... | iex` install
 Before the flip: all three platforms' `client-<plat>-59-stable` and `maps-<plat>-v2` exist and are signed,
 the 5.9 hub is deployed (below), and the landing page (`docs/index.html`) text is updated.
 
+
+**Per OS.** Each OS has its own installer, so each is flipped independently once that OS's 5.9 client is on
+`client-<plat>-59-stable` (promoted from a tested nightly) and its stock maps are in `maps-<plat>-v2`.
+
+| Installer | Default line | Notes |
+|---|---|---|
+| `docs/install.sh` (Linux) | 5.9 (flipped 2026-12-24) | `--line 5.8` / `UT_LINE=5.8` still installs 5.8 |
+| `docs/install.command` (macOS) | 5.8 until its flip PR merges | flips for Apple Silicon only: while `MAC59_ARM64_ONLY=1` an Intel Mac that did not pick a line gets 5.8 with a notice, and `--line 5.9` on Intel is refused; set it to 0 when the Universal build is out |
+| `docs/install.ps1` (Windows) | 5.8 | flip when `client-win64-59-stable` exists |
+
+To undo a flip, change the same one line back; people who already installed 5.9 keep it.
+
 ## 8. Servers
 
 * Image: `ghcr.io/ut4-hub/ut4-install:server-5.9`, built from `server/docker/` (PR #64; see its README for the build and
