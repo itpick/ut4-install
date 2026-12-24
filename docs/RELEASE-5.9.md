@@ -65,6 +65,21 @@ every platform must end with the same set (5.8 had gaps: CTF-Artifact on Windows
 ls maps59-Linux/*.pak | wc -l       # compare across the three platforms before publishing
 ```
 
+### Base-pak contract for map builders
+
+After the client cook, list what the always-installed base pak ships and publish it with the client:
+
+```bash
+scripts/release59/make-basepak-list.sh <UnrealPak> <staged>/UnrealTournament/Content/Paks/UnrealTournament-<Plat>.pak basepak-<plat>.txt
+gh release upload client-<plat>-59-nightly basepak-<plat>.txt -R ut4-hub/ut4-install --clobber
+```
+
+Downloadable (and community) map paks must contain every package of their map that is **not** in this list. All three
+platforms are cooked from the same `maps-59.txt`, so the lists must name the same packages (compare them after
+stripping the platform-specific files; any other difference is a bug to understand before publishing). Treat a
+published list as **stable**: changing the base set (different `[base]` maps, new engine content) means community map paks
+must be repacked. Repacking is cheap, but every pak builder has to re-run.
+
 ## 3. Stage check (before publishing)
 
 The staged directory is `UnrealTournament/Saved/StagedBuilds/<Linux|Mac|Windows>`. Check:
