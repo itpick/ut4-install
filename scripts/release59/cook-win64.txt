@@ -1,0 +1,24 @@
+WIN64 full cook (run in the build VM, G:\UE59; HANDOFF TEXT ONLY, not run by the release-prep agent). No 7-map cook script
+was readable from here, so this mirrors the Linux/Mac invocation (BuildCookRun, same flags, platform=Win64). Cook must run
+there: the Linux editor has no D3D shader formats / Windows target-platform modules. Run from G:\UE59 in cmd.exe (adjust the
+shared-DDC options to whatever the 7-map Win cook used; omit -AdditionalCookerOptions for the local DDC).
+
+set P=G:\UE59\UnrealTournament\UnrealTournament.uproject
+set COMMON=-project=%P% -noP4 -platform=Win64 -clientconfig=Development -skipbuild -nocompileeditor -IgnoreCookErrors -utf8output -nocrashreports -ini:Engine:[CookSettings]:CookProcessCount=1
+
+:: pass 1: thin client (cook + stage + pak the 7 base maps)
+Engine\Build\BatchFiles\RunUAT.bat BuildCookRun %COMMON% -cook -stage -pak "-map=UT-Entry+DM-Outpost23+DM-Chill+DM-BioTower+CTF-Face+CTF-TitanPass+FR-Fort" > G:\UE59\cook-win64.log 2>&1
+
+:: pass 2: cook ALL stock maps into Saved\Cooked\Windows (no stage; -iterate keeps pass 1)
+Engine\Build\BatchFiles\RunUAT.bat BuildCookRun %COMMON% -cook -iterate "-map=UT-Entry+DM-Outpost23+DM-Chill+DM-BioTower+CTF-Face+CTF-TitanPass+FR-Fort+CTF-Artifact+CTF-Bigrock+CTF-CrashSite+CTF-Dam+CTF-EyeofRa+CTF-Lance+CTF-LostTomb+CTF-Mine+CTF-Plaza+CTF-Quick+CTF-Volcano+DM-Cannon+DM-Column+DM-Deadfall+DM-DeckTest+DM-Disco+DM-DiscoTeam+DM-Focus+DM-Kapow+Dm-Mantle+DM-Overlord+DM-Pyre+DM-RGB+DM-Sand+DM-SidCastle+DM-Solo+DM-Spacer+DM-Temple+DM-Vortex+DM-Zebulon+/Game/RestrictedAssets/Maps/WIP/FR-Blackstone+FR-Heist+FR-HighRoad+FR-Loh+FR-MeltDown" > G:\UE59\cook-win64-full.log 2>&1
+
+:: pass 3: DM-Underland alone (known crasher; failure tolerated)
+Engine\Build\BatchFiles\RunUAT.bat BuildCookRun %COMMON% -cook -iterate "-map=DM-Underland" > G:\UE59\cook-win64-underland.log 2>&1
+
+Per-map paks: UnrealPak is Engine\Binaries\Win64\UnrealPak.exe; the cooked dir is UnrealTournament\Saved\Cooked\Windows (UE names the
+Win64 cook platform "Windows"). build-all-paks-59.sh is bash; run it under Git-Bash/WSL with PLAT=Windows, or reproduce:
+for each map M: write M-version.txt = "59000000" + CRLF; make an .rsp with every "<cooked>\...\M.*" and "M_BuiltData.*" mapped to
+"../../../UnrealTournament/Content/RestrictedAssets/Maps/..." (same relative path as in the cooked dir) plus
+"M-version.txt" -> "../../../UnrealTournament/M-version.txt"; then
+UnrealPak.exe M-WindowsNoEditor.pak -create=M.rsp -compress -mountpoint=../../../
+Name rule: the pak name must contain a dash (<Map>-WindowsNoEditor.pak); patch paks would end _P.pak (not used for maps).

@@ -1,0 +1,75 @@
+# UT4 5.9 stock map set. One map per line; '#' starts a comment. Sections drive the scripts:
+#   [base]       cooked INTO the client pak (UnrealTournament-<plat>.pak); every client has these
+#   [downloads]  STOCK Epic maps (all under RestrictedAssets/Maps, incl. WIP/OnHold/Test), packed as individual downloadable paks (maps-<plat>-v2). Includes the 6 playable base maps, as in v1
+#   [community]  NON-STOCK maps from the v1 sets (under RestrictedAssets/Maps/Community in the source tree): owned by the
+#                map-conversion agent, NOT cooked by the client scripts here (COMMUNITY=1 adds them; server mode defaults to 1
+#                so the server can host them). Pending coordinator confirmation of the split.
+#   [risky]      cooked in its own pass (see note); RISKY_MODE=skip leaves it out
+# Source: union of the 5.8 maps-{linux,mac,win}-v1 releases (44 paks) + the 7 base maps of release-linux.yml.
+# Per-platform differences already in 5.8 (kept): Linux has all 44; Mac lacks DM-DeckTest and DM-Underland; Win lacks
+# CTF-Artifact, CTF-EyeofRa58, FR-Fort5. The pak builder skips maps that were not cooked, so one list serves all platforms.
+# Not shipped (as in 5.8): Entry, Example_Map, test/WIP/community maps, tutorial maps, *_Shell.
+# STOCK SPLIT (coordinator-confirmed): the 42 stock maps = [downloads] (41) + DM-Underland ([risky]); UT-Entry is base-only.
+# [community] (CTF-EyeofRa58, FR-Fort5) is owned by the map-converter agent, not by this list's cook.
+# NOTE DM-Underland (try on 5.9; if it still crashes the cook, leave it out and flag it as a v2 gap): docs/PORT-DEBT.md ('landscape-splines', deferred 2026-07-20) says its LandscapeSplineSegment
+# ForeignWorlds property SIGSEGVs the cook commandlet. 5.8 nevertheless shipped DM-Underland-{Linux,Windows}NoEditor.pak
+# in maps-*-v1, so it was worked around later in 5.8, and the ue5.9-port ledger has no new entry. Not yet verified on
+# 5.9, so cook-59-full.sh cooks it in its OWN pass after the rest: a crash there cannot abort the main cook.
+# Line format: <Map> [<full /Game/... package path>]. The optional 2nd column is passed to the cooker instead of the bare name; it is
+# REQUIRED when two packages share the name (FR-Blackstone exists in /Game/RecoveredMaps and /Game/RestrictedAssets/Maps/WIP: with the
+# bare name the cooker warns 'Multiple packages found ... it will not be added' and silently skips it). The Epic (WIP) one is used.
+[base]
+UT-Entry
+DM-Outpost23
+DM-Chill
+DM-BioTower
+CTF-Face
+CTF-TitanPass
+FR-Fort
+[downloads]
+CTF-Artifact
+CTF-Bigrock
+CTF-CrashSite
+CTF-Dam
+CTF-EyeofRa
+CTF-Face
+CTF-Lance
+CTF-LostTomb
+CTF-Mine
+CTF-Plaza
+CTF-Quick
+CTF-TitanPass
+CTF-Volcano
+DM-BioTower
+DM-Cannon
+DM-Chill
+DM-Column
+DM-Deadfall
+DM-DeckTest
+DM-Disco
+DM-DiscoTeam
+DM-Focus
+DM-Kapow
+Dm-Mantle
+DM-Outpost23
+DM-Overlord
+DM-Pyre
+DM-RGB
+DM-Sand
+DM-SidCastle
+DM-Solo
+DM-Spacer
+DM-Temple
+DM-Vortex
+DM-Zebulon
+FR-Blackstone /Game/RestrictedAssets/Maps/WIP/FR-Blackstone
+FR-Fort
+FR-Heist
+FR-HighRoad
+FR-Loh
+FR-MeltDown
+[community]
+CTF-EyeofRa58
+FR-Fort5
+[risky]
+DM-Underland

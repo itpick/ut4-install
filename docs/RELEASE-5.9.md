@@ -173,8 +173,11 @@ the 5.9 hub is deployed (below), and the landing page (`docs/index.html`) text i
 
 ## 8. Servers
 
-* Image: `ghcr.io/ut4-hub/ut4-install:server-5.9`, built from `server/docker/` (see its README for the build,
-  the server cook, and self-hosting on 5.9). Built locally first; push only after the nightly passes.
+* Image: `ghcr.io/ut4-hub/ut4-install:server-5.9`, built from `server/docker/` (PR #64; see its README for the build and
+  self-hosting on 5.9). The server cook is `bash /mnt/nvme/ut4/cook-59-full.sh server` on node2 (stages
+  `StagedBuilds/LinuxServer` with every map the hub can spawn, one ~930 MB pak); the image is built locally as
+  `server-5.9-dev` (about 1.2 GB) and pushed as `server-5.9` only after the nightly passes. Merge the gitops PR
+  only after that push, or the pod goes into ImagePullBackOff.
 * Cluster: a 5.9 hub runs **beside** the 5.8 hub (gitops `clusters/pi-cluster/ut4/`, playit range 1245-1248).
   Cut-over: deploy the 5.9 hub when the 5.9 nightly is announced, keep the 5.8 hub running while 5.8 is the
   installer default, and retire it (scale to 0, then delete) a few weeks after the flip. Quick-play needs at
