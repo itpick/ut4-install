@@ -1,6 +1,6 @@
 # Signed releases
 
-Every release the installers read from (`client-<plat>-{stable,nightly,store}`, `maps-<plat>-v1`)
+Every release the installers read from (`client-<plat>-{stable,nightly,store}`, `maps-<plat>-v1`, and for UE 5.9 `client-<plat>-{59-stable,59-nightly,store-59}`, `maps-<plat>-v2`)
 carries a **signed release index**. Installers verify it before trusting anything else, so a
 tampered mirror, a hostile network, or a swapped release asset is caught instead of installed.
 
@@ -128,6 +128,8 @@ scripts/sign-release.sh linux stable     # client-linux-stable
 scripts/sign-release.sh mac   nightly    # client-mac-nightly
 scripts/sign-release.sh win64 store      # client-win64-store
 scripts/sign-release.sh win   maps       # maps-win-v1 (also mac, linux)
+scripts/sign-release.sh linux 59-nightly # UE 5.9: client-linux-59-nightly (also 59-stable, store-59)
+scripts/sign-release.sh win   maps59     # UE 5.9: maps-win-v2
 ```
 
 Sequence = max(previous + 1, now); expiry = now + `UT_SIG_VALID_DAYS` (default 90).

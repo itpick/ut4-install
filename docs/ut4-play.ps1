@@ -26,6 +26,8 @@ $Server   = if ($env:UT4_PLAY_SERVER) { $env:UT4_PLAY_SERVER } else { 'https://u
 $DirArg   = ''
 $Offline  = $false; $Logout = $false; $DryRun = $false
 $AuthMode = if ($env:UT4_PLAY_AUTH) { $env:UT4_PLAY_AUTH } else { 'seed' }   # seed | exchange (see docs/PLAY.md)
+$AuthSet  = [bool]$env:UT4_PLAY_AUTH       # not set explicitly: 5.9 installs default to exchange (below)
+$PreferLine = if ($env:UT_LINE) { $env:UT_LINE } else { '5.8' }   # which default install folder is tried first
 $Service  = 'ut4-play'
 # The UT4 game client's built-in OAuth client (public; baked into the game and the master's seeded clients).
 $ClientId     = '1252412dc7704a9690f6ea4611bc81ee'
@@ -54,7 +56,8 @@ while ($i -lt $args.Count) {
     '^--?dry-?run$' { $DryRun = $true }
     '^--?server$'   { $i++; if ($i -ge $args.Count) { Die '--server needs a URL' }; $Server = [string]$args[$i] }
     '^--?dir$'      { $i++; if ($i -ge $args.Count) { Die '--dir needs a path' };   $DirArg = [string]$args[$i] }
-    '^--?auth$'     { $i++; if ($i -ge $args.Count) { Die '--auth needs seed|exchange' }; $AuthMode = [string]$args[$i] }
+    '^--?auth$'     { $i++; if ($i -ge $args.Count) { Die '--auth needs seed|exchange' }; $AuthMode = [string]$args[$i]; $AuthSet = $true }
+    '^--?line$'     { $i++; if ($i -ge $args.Count) { Die '--line needs 5.8|5.9' }; $PreferLine = [string]$args[$i] }
     '^--?(h|help)$' { Get-Content $MyInvocation.MyCommand.Path | Select-Object -Skip 1 -First 13 | ForEach-Object { $_ -replace '^# ?','' }; exit 0 }
     '^--$'          { if ($i + 1 -lt $args.Count) { $GameArgs = @($args[($i + 1)..($args.Count - 1)] | ForEach-Object { [string]$_ }) }; $i = $args.Count }
     default         {
@@ -73,7 +76,9 @@ if ($AuthMode -notin 'seed','exchange') { Die '--auth must be seed or exchange' 
 # ---- locate game ----
 function Find-Game {
   $here = if ($PSScriptRoot) { $PSScriptRoot } else { (Get-Location).Path }
-  foreach ($d in @($DirArg, $env:UT_DIR, $here, (Join-Path $env:USERPROFILE 'UnrealTournament58'))) {
+  $d1 = Join-Path $env:USERPROFILE 'UnrealTournament58'; $d2 = Join-Path $env:USERPROFILE 'UnrealTournament59'
+  if ($PreferLine -in '5.9','59') { $d1, $d2 = $d2, $d1 }
+  foreach ($d in @($DirArg, $env:UT_DIR, $here, $d1, $d2)) {
     if (-not $d) { continue }
     foreach ($rel in 'UnrealTournament\Binaries\Win64\UnrealTournament-Win64-Shipping.exe',
                      'WindowsNoEditor\UnrealTournament\Binaries\Win64\UnrealTournament-Win64-Shipping.exe') {
@@ -225,8 +230,18 @@ if ($Logout) {
 
 # ---- launch ----
 $Game = Find-Game
+# UE 5.9 clients honour -AUTH_TYPE=exchangecode: use it unless --auth / UT4_PLAY_AUTH said otherwise.
+# The installers write <install dir>\.ut-line (walk up from <dir>\UnrealTournament\Binaries\Win64\<exe>).
+if ($Game -and -not $AuthSet) {
+  $dd = $Game
+  for ($n = 0; $n -lt 6; $n++) {
+    $dd = Split-Path -Parent $dd; if (-not $dd) { break }
+    $lf = Join-Path $dd '.ut-line'
+    if (Test-Path -LiteralPath $lf) { if (((Get-Content -LiteralPath $lf -Raw) -replace '\s','') -eq '5.9') { $AuthMode = 'exchange' }; break }
+  }
+}
 if (-not $Game -and -not $env:UT4_PLAY_GAME_CMD -and -not $DryRun) {
-  Die 'UT4 install not found. Set UT_DIR or pass --dir <install dir> (default %USERPROFILE%\UnrealTournament58).'
+  Die 'UT4 install not found. Set UT_DIR or pass --dir <install dir> (default %USERPROFILE%\UnrealTournament58, else ...59).'
 }
 function Quote-Arg([string]$a) { if ($a -match '[\s"]') { '"' + ($a -replace '"', '\"') + '"' } else { $a } }
 function Launch([string[]]$extra) {

@@ -57,3 +57,31 @@ The one-time initial pin (2026-08-01) renamed the legacy `client-<plat>-5.8` rel
 Every channel release also carries `release-index.json` + `.sig` (see [SIGNING.md](SIGNING.md)). `make-store-manifest.sh`
 and `promote-to-stable.sh` sign automatically; anything else that changes a release must run
 `scripts/sign-release.sh <plat> <channel>` afterwards.
+
+## Game lines: UE 5.8 and UE 5.9
+
+Two game lines are published side by side. They have **different network versions** (5.8 = 55116800,
+5.9 = 59000000), so a 5.9 client cannot join a 5.8 server and the master server lists each only to
+the matching build. 5.9 is a **fresh install** in its own folder; it never replaces a 5.8 install.
+
+| | UE 5.8 (live, default today) | UE 5.9 |
+|---|---|---|
+| Client channels | `client-<plat>-stable`, `client-<plat>-nightly` | `client-<plat>-59-stable`, `client-<plat>-59-nightly` |
+| Block store | `client-<plat>-store` | `client-<plat>-store-59` |
+| Map paks | `maps-<plat>-v1` (`win` for Windows) | `maps-<plat>-v2` |
+| Install folder | `~/UnrealTournament58` | `~/UnrealTournament59` |
+| Installer flag | `--line 5.8` / `UT_LINE=5.8` / `-Line 5.8` | `--line 5.9` / `UT_LINE=5.9` / `-Line 5.9` |
+| Server image | `ut4-install:server-5.8-hubfix` | `ut4-install:server-5.9` |
+
+Why separate tags instead of reusing `client-<plat>-nightly`: the 5.8 nightly keeps receiving 5.8 builds
+and people on `--nightly` must not be moved to a different engine by a publish; a separate store lets the
+5.8 store be retired later without touching 5.9. The mechanics are the same: the channel name is
+`59-nightly` / `59-stable`, every script already takes the channel as an argument, and the few scripts
+that had a fixed tag now derive the 5.9 names (`make-store-manifest.sh`, `sync-client.*`,
+`promote-to-stable.sh`, `sign-release.sh`).
+
+Installer behavior: the default line is `DEFAULT_LINE` at the top of each installer (still `5.8`). A 5.9
+run prints a notice, installs into `UnrealTournament59`, installs `maps-<plat>-v2`, and refuses to touch
+a folder that holds the other line unless `--allow-line-change` is given. `ut4-play` uses exchange-code
+login for 5.9 installs. See [RELEASE-5.9.md](RELEASE-5.9.md) for the publishing runbook and how to flip
+the default.

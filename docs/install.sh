@@ -33,10 +33,17 @@ REPO="ut4-hub/ut4-install"
 # layout must mirror GitHub Releases exactly: $UT_MIRROR_BASE/<tag>/<asset>, e.g. a
 # rsync/rclone mirror of https://github.com/ut4-hub/ut4-install/releases/download/.
 MIRROR_BASE="${UT_MIRROR_BASE:-}"
-INSTALL_DIR="${INSTALL_DIR:-$HOME/UnrealTournament58}"
-RUN_DIR="LinuxNoEditor"
+INSTALL_DIR="${INSTALL_DIR:-}"      # default is per game line, set after the args: ~/UnrealTournament58 or ~/UnrealTournament59
+RUN_DIR="LinuxNoEditor"          # 5.9 stages as Linux/ (set below with the line)
 RUN_CMD="./UnrealTournament.sh"
 WANT_MAPS=1
+# -- game line (docs/RELEASE-5.9.md) ----------------------------------------
+# "5.8" = the live UE 5.8 game. "5.9" = the UE 5.9 game: a FRESH install in its own folder with its
+# own tags/maps, and it cannot play with 5.8 (different network version).
+# >>> THE FLIP: change DEFAULT_LINE to "5.9" to make 5.9 what the installer gives people by default. <<<
+DEFAULT_LINE="5.8"
+LINE="${UT_LINE:-$DEFAULT_LINE}"
+ALLOW_LINE_CHANGE=0               # --allow-line-change: let a run switch an existing install dir between lines
 # Release channel: "stable" (default, pinned + tested) or "nightly" (latest dev build).
 # The client tag is client-linux-<channel>; the shared block store is client-linux-store.
 CHANNEL="${UT_CHANNEL:-stable}"
@@ -62,12 +69,24 @@ while [ $# -gt 0 ]; do
     --channel) shift; CHANNEL="${1:?--channel needs a name}" ;;
     --details|--verbose) UT_DETAILS=1 ;;
     --dir) shift; INSTALL_DIR="${1:?--dir needs a path}" ;;
-    -h|--help) echo "usage: install.sh [--no-maps] [--nightly|--stable|--channel <name>] [--details] [--dir <path>]"; exit 0 ;;
+    --line) shift; LINE="${1:?--line needs 5.8 or 5.9}" ;;
+    --5.9|--59) LINE="5.9" ;;
+    --5.8|--58) LINE="5.8" ;;
+    --allow-line-change) ALLOW_LINE_CHANGE=1 ;;
+    -h|--help) echo "usage: install.sh [--no-maps] [--nightly|--stable|--channel <name>] [--line 5.8|5.9] [--details] [--dir <path>]"; exit 0 ;;
     *) echo "unknown option: $1" >&2; exit 2 ;;
   esac
   shift
 done
 
+case "$LINE" in
+  5.8|58) LINE="5.8"; TAGINFIX="" ;;
+  5.9|59) LINE="5.9"; TAGINFIX="59-"; MAPS_TAG="${MAPS_TAG%-v1}-v2" ;;   # 5.9: client-<plat>-59-<channel>, maps-<plat>-v2
+  *) echo "unknown game line '$LINE' (use 5.8 or 5.9)" >&2; exit 2 ;;
+esac
+[ "$LINE" = 5.9 ] && RUN_DIR="Linux"
+INSTALL_DIR_EXPLICIT=1
+if [ -z "$INSTALL_DIR" ]; then INSTALL_DIR_EXPLICIT=0; INSTALL_DIR="$HOME/UnrealTournament${LINE//./}"; fi
 BLUE=$'\033[1;34m'; GREEN=$'\033[1;32m'; YELLOW=$'\033[1;33m'; RED=$'\033[1;31m'; DIM=$'\033[2m'; NC=$'\033[0m'
 say()  { printf '%s==>%s %s\n'  "$BLUE"  "$NC" "$*"; }
 ok()   { printf '%sOK%s %s\n'    "$GREEN" "$NC" "$*"; }
@@ -148,7 +167,7 @@ menu_pick() {
 # channel tag (client-linux-stable by default, client-linux-nightly with --nightly).
 resolve_download_base() {
   [ -n "$DOWNLOAD_BASE" ] && { echo "$DOWNLOAD_BASE"; return; }
-  echo "https://github.com/$REPO/releases/download/${CLIENT_PREFIX}${CHANNEL}"
+  echo "${UT_RELEASE_BASE:-https://github.com/$REPO/releases/download}/${CLIENT_PREFIX}${TAGINFIX}${CHANNEL}"
 }
 
 # Guard against a macOS user piping the Linux script by mistake.
@@ -164,7 +183,7 @@ if ! tar --help 2>/dev/null | grep -q -- '-I' && ! command -v zstd >/dev/null; t
 fi
 
 DOWNLOAD_BASE="$(resolve_download_base)"
-[ -n "$DOWNLOAD_BASE" ] || DOWNLOAD_BASE="https://github.com/$REPO/releases/download/${CLIENT_PREFIX}stable"
+[ -n "$DOWNLOAD_BASE" ] || DOWNLOAD_BASE="${UT_RELEASE_BASE:-https://github.com/$REPO/releases/download}/${CLIENT_PREFIX}${TAGINFIX}stable"
 
 # Content-addressed store wiring (incremental updates). PLAT comes from the client
 # prefix; BUILD_TAG is the resolved release tag. When the build publishes a
@@ -174,7 +193,8 @@ BUILD_TAG="${DOWNLOAD_BASE##*/}"
 PLAT="${CLIENT_PREFIX#client-}"; PLAT="${PLAT%-}"
 
 echo
-say "UT4 on Unreal Engine 5.8 - Linux installer"
+say "UT4 on Unreal Engine ${LINE} - Linux installer"
+echo "${DIM}    Game:        UE ${LINE}${NC}"
 echo "${DIM}    Install dir: ${INSTALL_DIR}${NC}"
 echo "${DIM}    Channel:     ${CHANNEL}$([ "$CHANNEL" = nightly ] && echo "  (latest dev build - may be unstable)")${NC}"
 echo "${DIM}    Client src:  ${DOWNLOAD_BASE}${NC}"
@@ -183,6 +203,31 @@ echo "${DIM}    $(is_detail && echo "Showing detailed log (press d to hide)." ||
 echo
 
 mkdir -p "$INSTALL_DIR"; cd "$INSTALL_DIR"
+
+# ---- game line: notice + guard. An install dir belongs to ONE line. 5.9 is a fresh install that
+# cannot play with 5.8, so never let a 5.9 run overwrite a 5.8 install (or the reverse) by accident.
+# .ut-line is written by this installer; a dir without it that holds a 5.8 install is "5.8" (legacy).
+HAVE_LINE=""
+if [ -f .ut-line ]; then HAVE_LINE="$(tr -d ' \r\n' < .ut-line)"
+elif [ -e .installed-manifest.tsv ] || [ -e "$INSTALL_DIR/LinuxNoEditor" ]; then HAVE_LINE="5.8"; fi
+if [ -n "$HAVE_LINE" ] && [ "$HAVE_LINE" != "$LINE" ]; then
+  if [ "$ALLOW_LINE_CHANGE" = 1 ]; then
+    warn "$INSTALL_DIR holds a UE $HAVE_LINE install; --allow-line-change given, so it will be REPLACED by UE $LINE (back up your settings first)."
+  else
+    die "$INSTALL_DIR already holds a UE $HAVE_LINE install, and this run would install UE $LINE there.
+    UE 5.9 is a fresh install: it uses its own folder (default ~/UnrealTournament59) and does not touch 5.8.
+    Re-run without --dir to use the default folder, pick another --dir, or pass --allow-line-change to replace it."
+  fi
+fi
+printf '%s\n' "$LINE" > "$INSTALL_DIR/.ut-line"
+if [ "$LINE" = 5.9 ]; then
+  echo
+  warn "UE 5.9 is a NEW major version of the game, installed fresh into $INSTALL_DIR."
+  warn "  - 5.9 and 5.8 cannot play together: 5.9 clients only see 5.9 servers, and 5.8 clients only see 5.8 servers."
+  warn "  - An existing UE 5.8 install is left exactly as it is (it is not updated or removed)."
+  [ "$INSTALL_DIR_EXPLICIT" = 0 ] && [ -d "$HOME/UnrealTournament58" ] && warn "  - Found your 5.8 install at $HOME/UnrealTournament58: untouched. To update it instead, run with --line 5.8."
+  echo
+fi
 
 # ---- signature verification setup: write the trust anchor, load the verify library ----
 SIG_LIB=0; SIGNED=0
@@ -432,10 +477,11 @@ install_play() {
   local base="${UT_PLAY_BASE:-https://ut4-hub.github.io/ut4-install}" f="$INSTALL_DIR/ut4-play"
   if curl -fsSL "$base/ut4-play" -o "$f.new" 2>/dev/null && head -c2 "$f.new" | grep -q '#!'; then
     mv -f "$f.new" "$f"; chmod +x "$f"
-    local apps="${XDG_DATA_HOME:-$HOME/.local/share}/applications"
+    local apps="${XDG_DATA_HOME:-$HOME/.local/share}/applications" dname="UT4 (signed in)" dfile="ut4-play.desktop"
+    [ "$LINE" = 5.9 ] && { dname="UT4 5.9 (signed in)"; dfile="ut4-play-59.desktop"; }   # never overwrite the 5.8 entry
     if mkdir -p "$apps" 2>/dev/null; then
-      printf '[Desktop Entry]\nType=Application\nName=UT4 (signed in)\nComment=Log in to the UT4 master server and play\nExec="%s" --dir "%s"\nTerminal=true\nCategories=Game;\n' \
-        "$f" "$INSTALL_DIR" > "$apps/ut4-play.desktop" 2>/dev/null || true
+      printf '[Desktop Entry]\nType=Application\nName=%s\nComment=Log in to the UT4 master server and play\nExec="%s" --dir "%s"\nTerminal=true\nCategories=Game;\n' \
+        "$dname" "$f" "$INSTALL_DIR" > "$apps/$dfile" 2>/dev/null || true
     fi
   else
     rm -f "$f.new"; warn "Couldn't fetch the optional ut4-play login helper - skipping (see docs/PLAY.md)."

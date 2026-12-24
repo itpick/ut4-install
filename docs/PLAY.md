@@ -67,6 +67,11 @@ Verified in the client source (ut4-hub/UnrealTournament, identical on `main` and
   `UTLocalPlayer.cpp`) signs in with a refresh token (`Type="refresh"`) and works today.
 * `-epicuserid` is not read anywhere in the client source; it is not passed.
 
+**UE 5.9 clients honour `-AUTH_TYPE=exchangecode`**, and the 5.9 installers write `<install dir>/.ut-line`
+(`5.9`), so `ut4-play` picks `--auth exchange` by itself for a 5.9 install (5.8 installs keep `seed`).
+`--auth` / `UT4_PLAY_AUTH` always wins. Without `--dir` it looks in `~/UnrealTournament58`, then `~/UnrealTournament59`
+(`--line 5.9` / `UT_LINE=5.9` flips that order).
+
 So `ut4-play` has two launch modes, chosen with `--auth` (or `UT4_PLAY_AUTH`):
 
 * **`seed`** (default, works with current builds). The helper trades the exchange code for a

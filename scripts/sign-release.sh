@@ -7,6 +7,10 @@
 #   sign-release.sh win64 store    -> release client-win64-store   (block store)
 #   sign-release.sh win   maps     -> release maps-win-v1          (also: mac, linux; win64 == win)
 #   sign-release.sh linux 5.8      -> release client-linux-5.8     (any other channel = build tag suffix)
+# UE 5.9 line:
+#   sign-release.sh linux 59-nightly -> client-linux-59-nightly    (also 59-stable)
+#   sign-release.sh linux store-59   -> client-linux-store-59      (5.9 block store)
+#   sign-release.sh win   maps59     -> maps-win-v2                (5.9 map paks; also mac, linux)
 # Uploads release-index.json + release-index.json.sig to that release. Existing assets are never
 # modified or deleted (only a previous release-index.json[.sig] is replaced).
 #
@@ -39,7 +43,8 @@ case "$PLAT" in
   linux|mac|win64|win) ;;
   *) die "unknown platform '$PLAT'" ;;
 esac
-if [ "$CHAN" = maps ]; then P="$PLAT"; [ "$P" = win64 ] && P=win; TAG="maps-$P-v1"; PLAT="$P"
+if [ "$CHAN" = maps ] || [ "$CHAN" = maps59 ]; then
+  P="$PLAT"; [ "$P" = win64 ] && P=win; V=v1; [ "$CHAN" = maps59 ] && V=v2; TAG="maps-$P-$V"; PLAT="$P"
 else [ "$PLAT" = win ] && PLAT=win64; TAG="client-$PLAT-$CHAN"; fi
 case "$CHAN" in *[!A-Za-z0-9._-]*) die "bad channel '$CHAN'" ;; esac
 
