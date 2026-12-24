@@ -262,8 +262,7 @@ To undo a flip, change the same one line back; people who already installed 5.9 
   applied before the release cook (it changes base-pak content, so it is a base pak republish on all three OSes).
 * **DM-Deadfall intermittent crash** (1 in 4 runs): `Assertion failed: !bPostEvaluatingAnimation` (engine `#if DO_CHECK checkf`, `SkeletalMeshComponent.cpp:3195`, PostAnimEvaluation re-entered for a character mesh); issue ut4-hub/UnrealTournament#9. We ship Development builds, where the check is fatal.
 * **5.9.1 list:** (1) the material fixer above; (2) decide the shipped configuration: ship Shipping, or Development with the `.debug`/`.sym` symbols kept for crash triage; (3) the Deadfall re-entrancy; (4) the base pak's missing `/MeshModelingToolsetExp` material.
-* **Rare startup SIGSEGV** in `FSlateTextureAtlas::CopyDataIntoSlot` (via `SUTStyle::Initialize`): 1 in ~73 logged runs, not
-  reproduced on rerun; likely a one-off memory fault under load. Not release blocking.
+* **Startup SIGSEGV** in `FSlateTextureAtlas::CopyDataIntoSlot` (via `SUTStyle::Initialize` -> `FSlateRHIResourceManager::LoadStyleResources`, a memcpy into the atlas buffer before any map loads): seen at least twice. Counts: 1 in 92 client runs visible in the node2 logs since 2026-12-24 (the 02:04 Korbin run, same as the first sighting at 1 in 73), plus the converter's re-check hit with the hotfix binary (its log is not on node2/node3). Passes on rerun, no oversized-brush warning. Treat the rate as unknown but around 1-2%; it is on the 5.9.1 list (build with symbols, `LogSlate Verbose`, check atlas size/stride for the failing brush).
 * The base pak lacks one editor-plugin material that `LineSetComponentMaterial` references
   (`/MeshModelingToolsetExp/Materials/GetDisplacementVectorForDepthBias`); harmless, allowlisted in the map-pak gate.
 
