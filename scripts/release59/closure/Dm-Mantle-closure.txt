@@ -1,0 +1,16 @@
+/Engine/EditorResources/LightIcons/S_LightError
+/Engine/EngineMaterials/WorldGridMaterial
+/Engine/EngineSky/BP_Sky_Sphere
+/Engine/EngineSky/M_Sky_Panning_Clouds2
+/Engine/Functions/Engine_MaterialFunctions01/Gradient/LinearGradient
+/Engine/Functions/Engine_MaterialFunctions01/ImageAdjustment/CheapContrast
+/Engine/Functions/Engine_MaterialFunctions01/Texturing/WorldAlignedTexture
+/Game/RestrictedAssets/Environments/Industrial/Materials/Functions/MF_LightmassReplace
+/Game/RestrictedAssets/Maps/Test/Dm-Mantle
+/Game/RestrictedAssets/Maps/Test/Dm-Mantle_BuiltData
+/Game/RestrictedAssets/PhysicalMaterials/PhysMat_Plastic
+/Game/RestrictedAssets/Tutorials/Materials/M_Tut_Environment_Detail_B
+/Game/RestrictedAssets/Tutorials/Materials/M_Tut_Environment_Floor
+/Game/RestrictedAssets/Tutorials/Materials/M_Tut_Environment_Master
+/Game/RestrictedAssets/Tutorials/Textures/tut_hologlow
+/Game/RestrictedAssets/Tutorials/Textures/tut_hologrid

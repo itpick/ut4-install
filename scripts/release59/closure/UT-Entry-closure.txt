@@ -1,0 +1,14 @@
+/Engine/EditorResources/LightIcons/S_LightError
+/Engine/EngineMaterials/WorldGridMaterial
+/Engine/MapTemplates/T_ScreenDirt02_w
+/Game/RestrictedAssets/EditorAssets/M_UTEntryScreen
+/Game/RestrictedAssets/EditorAssets/UTEntryScreen
+/Game/RestrictedAssets/Environments/Liandri/LUT/LUT_Liandri01
+/Game/RestrictedAssets/Environments/Liandri/Textures/RK/HDR_OP23_NonNameRoom
+/Game/RestrictedAssets/Environments/Liandri/Textures/RK/HDR_OP23_RK_Dark2
+/Game/RestrictedAssets/Maps/UT-Entry
+/Game/RestrictedAssets/Maps/UT-Entry_BuiltData
+/Game/RestrictedAssets/TestMap_Assets/M_HDR_Outpost_Rotate
+/Game/RestrictedAssets/TestMap_Assets/M_HDR_Outpost_Rotate_Dark2
+/Game/RestrictedAssets/TestMap_Assets/SM_Skydome
+/Game/RestrictedAssets/UI/PlayerPreviewEnvironment
