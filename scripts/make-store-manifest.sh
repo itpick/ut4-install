@@ -8,7 +8,7 @@
 # `client-<platform>-<build_label>` (manifest.json) listing path -> sha -> blocks.
 #
 # Re-runnable + incremental: unchanged files upload nothing (their blocks already
-# exist in the store). Requires: bash, jq, curl, sha256sum, split. Token in ~/.ghcr_token
+# exist in the store). Requires: bash, jq, curl, sha256sum, split. Token: UT_GH_TOKEN, else `gh auth token` (never stored in a file)
 #
 # UE 5.9 line: a build label starting with "59-" (59-nightly, 59-stable) publishes into its OWN
 # store, client-<plat>-store-59, so the 5.8 store/tags are never touched (docs/RELEASE-5.9.md).
@@ -28,8 +28,8 @@ STAGE="${1:?staged_dir}"; PLAT="${2:?platform}"; BUILD="${3:?build_label}"
 PREFIX="${4:-}"
 REPO=ut4-hub/ut4-install
 DRY="${UT_DRY_RUN:-0}"
-TOKEN="${UT_GH_TOKEN:-$(cat ~/.ghcr_token 2>/dev/null)}"
-[ -n "$TOKEN" ] || [ "$DRY" = 1 ] || { echo "X no token (set UT_GH_TOKEN or ~/.ghcr_token)"; exit 1; }
+TOKEN="${UT_GH_TOKEN:-$(gh auth token 2>/dev/null)}"
+[ -n "$TOKEN" ] || [ "$DRY" = 1 ] || { echo "X no token (set UT_GH_TOKEN or run gh auth login)"; exit 1; }
 STORE_SUF=store; case "$BUILD" in 59-*) STORE_SUF=store-59 ;; esac
 STORE_TAG="client-${PLAT}-${STORE_SUF}"
 BUILD_TAG="client-${PLAT}-${BUILD}"

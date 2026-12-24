@@ -9,7 +9,7 @@
 # stable and nightly reference the same content-addressed blocks.
 #
 # Idempotent: stale stable assets of the same name are deleted before re-upload.
-# Requires: bash, jq, curl. Token in $UT_GH_TOKEN or ~/.ghcr_token.
+# Requires: bash, jq, curl. Token: $UT_GH_TOKEN, else `gh auth token`.
 #
 #   platform       mac | linux | win64
 #   source_channel any channel tag suffix (default nightly); e.g. `5.8` for the
@@ -22,8 +22,8 @@ PLAT="${1:?usage: promote-to-stable.sh <mac|linux|win64> [source_channel]}"
 LINE_PFX=""; case "${UT_LINE:-5.8}" in 5.9|59) LINE_PFX="59-" ;; esac
 SRC_CH="${2:-${LINE_PFX}nightly}"
 REPO="${UT_REPO:-ut4-hub/ut4-install}"
-TOKEN="${UT_GH_TOKEN:-$(cat ~/.ghcr_token 2>/dev/null)}"
-[ -n "$TOKEN" ] || { echo "X no token (set UT_GH_TOKEN or ~/.ghcr_token)"; exit 1; }
+TOKEN="${UT_GH_TOKEN:-$(gh auth token 2>/dev/null)}"
+[ -n "$TOKEN" ] || { echo "X no token (set UT_GH_TOKEN or run gh auth login)"; exit 1; }
 
 SRC_TAG="client-${PLAT}-${SRC_CH}"
 DST_TAG="client-${PLAT}-${LINE_PFX}stable"
