@@ -6,10 +6,12 @@ Every publish script is a **dry run unless you pass `--publish`**.
 
 ## 0. What 5.9 is (and is not)
 
-* Network version (changelist) **59000000**; 5.8 is 55116800. The master server filters sessions by the
-  client's `BuildUniqueId` (= that changelist), so 5.9 clients only see 5.9 servers and the reverse.
-  Nothing in UT4MasterServer needs to change for that (checked on `main` fba1c18: server list, quick-play and
-  hub registration all key on the build id the game sends; the web server list does not show it).
+* Network version (changelist) **59000000**; 5.8 is 55116800. Servers advertise it as the session attribute
+  `UT_SERVERVERSION_s`, and the **client** drops sessions whose version differs from its own before pinging them,
+  so 5.9 clients only see 5.9 servers and the reverse. The master does not separate them: it lists all servers
+  (its `BuildUniqueID` field holds the default `256652735` for everything, and the web server list does not show the
+  version). Nothing in UT4MasterServer needs to change for 5.9 to work (checked on `main` fba1c18 and against the
+  live database on 2026-12-24); quick-play with no build id given would match any version.
 * It is a **fresh install** (`~/UnrealTournament59`, `%USERPROFILE%\UnrealTournament59`); 5.8 installs are
   never updated or removed by a 5.9 run. The installers refuse to cross lines inside one folder unless
   `--allow-line-change` is passed.
@@ -197,6 +199,25 @@ the 5.9 hub is deployed (below), and the landing page (`docs/index.html`) text i
   Cut-over: deploy the 5.9 hub when the 5.9 nightly is announced, keep the 5.8 hub running while 5.8 is the
   installer default, and retire it (scale to 0, then delete) a few weeks after the flip. Quick-play needs at
   least one always-on 5.9 server, because quick-play matches by build id.
+
+## Operational notes (learned publishing the first Linux nightly)
+
+* **Big uploads.** GitHub idles for more than 30 s after the last byte of a ~1 GB asset. The old 30 s curl stall window
+  aborted those uploads (`http=000`, endless retries). It is now `UT_STALL_SECS` (default 180). Store blocks are split at
+  `UT_SPLIT` (default 1.9 GB); on a home uplink use `UT_SPLIT=1000000000`.
+* **Scratch space.** `package-client.sh` writes next to its output dir; a small/quota-limited `/tmp` made zstd fail.
+  Set `TMPDIR` to a big disk for `make-store-manifest.sh` too.
+* **Signing key stays on the Mac.** On a build box set `UT_SKIP_SIGN=1` for `publish-client-59.sh`, then on the Mac:
+  `scripts/sign-release.sh <plat> 59-nightly && scripts/sign-release.sh <plat> store-59`. Upload `basepak-<plat>.txt`
+  *before* signing, so the index lists it.
+* **Tokens.** The scripts use `gh auth token` (or `UT_GH_TOKEN`). On a box without `gh`, pass the token on stdin into an
+  env var for one command; never write it to a file.
+* **Server image from node2.** `docker push` and `docker save` fail there (containerd image store + legacy builder: blobs
+  missing). Export the rootfs and push with crane: `docker create` + `docker export`, then
+  `crane append -f rootfs.tar -t <ref>` and `crane mutate <ref> --entrypoint ... --user 1000 -w /server -e HOME=/server
+  -e PATH=... -l ... --set-platform linux/amd64 -t <ref>`, with `DOCKER_CONFIG` in `/dev/shm`.
+* **Base packages differ per platform.** Linux and macOS base paks hold different package sets (see the base-pak
+  section): build map paks against the list of the platform they are for.
 
 ## Rollback
 
