@@ -85,6 +85,17 @@ check "  ...5.9 maps (v2)"                         "ls '$D59/$P59/UnrealTourname
 logged "NEW major version"
 fresh; expect "--line 5.8 still gives 5.8"       0 I "$TRIM" --line 5.8
 check "  ...5.8 stable build in ~/UnrealTournament58" "grep -q 'client UE5.8\$' '$D58/$P58/hello.txt'"
+if [ "$PLAT" = mac ]; then
+echo "== Apple Silicon only (MAC59_ARM64_ONLY=1)"
+fresh; expect "arm64: plain run -> 5.9"          0 env UT_UNAME_M=arm64 bash -c "$(declare -f I); W='$W' H='$H' ROOT='$ROOT'; I '$TRIM'"
+check "  ...5.9 installed"                          "[ -f '$D59/$P59/hello.txt' ]"
+fresh; expect "x86_64: plain run -> 5.8 + notice" 0 env UT_UNAME_M=x86_64 bash -c "$(declare -f I); W='$W' H='$H' ROOT='$ROOT'; I '$TRIM'"
+logged "Intel Macs is coming"
+check "  ...5.8 installed, no 5.9 folder"           "[ -f '$D58/$P58/hello.txt' ] && [ ! -e '$D59' ]"
+fresh; expect "x86_64: explicit --line 5.9 is refused" 2 env UT_UNAME_M=x86_64 bash -c "$(declare -f I); W='$W' H='$H' ROOT='$ROOT'; I '$TRIM' --line 5.9"
+logged "Apple Silicon only"
+fresh; expect "x86_64: UT_LINE=5.8 env fine"      0 env UT_UNAME_M=x86_64 UT_LINE=5.8 bash -c "$(declare -f I); W='$W' H='$H' ROOT='$ROOT'; I '$TRIM'"
+fi
 fi
 
 echo "== --line 5.9 (nightly): fresh, separate, 5.9 maps"

@@ -45,7 +45,15 @@ WANT_MAPS=1
 # "5.8" = the live UE 5.8 game. "5.9" = the UE 5.9 game: a FRESH install in its own folder with its
 # own tags/maps, and it cannot play with 5.8 (different network version).
 # >>> THE FLIP: change DEFAULT_LINE to "5.9" to make 5.9 what the installer gives people by default. <<<
-DEFAULT_LINE="5.8"
+DEFAULT_LINE="5.9"
+# The 5.9 macOS client is Apple Silicon (arm64) only for now. While MAC59_ARM64_ONLY=1, an Intel Mac that did not
+# ask for a line explicitly gets 5.8 (with a notice), and asking for 5.9 on Intel is refused. Set it to 0 when the
+# Universal 5.9 build is published: Intel Macs then get 5.9 like everyone else.
+MAC59_ARM64_ONLY=1
+ARCH="${UT_UNAME_M:-$(uname -m)}"
+# A shell running under Rosetta reports x86_64 on Apple Silicon hardware; hw.optional.arm64 is 1 on the hardware itself.
+if [ -z "${UT_UNAME_M:-}" ] && [ "$ARCH" != arm64 ] && [ "$(sysctl -n hw.optional.arm64 2>/dev/null)" = 1 ]; then ARCH=arm64; fi
+LINE_EXPLICIT=0; [ -n "${UT_LINE:-}" ] && LINE_EXPLICIT=1
 LINE="${UT_LINE:-$DEFAULT_LINE}"
 ALLOW_LINE_CHANGE=0               # --allow-line-change: let a run switch an existing install dir between lines
 # Release channel: "stable" (default, pinned + tested) or "nightly" (latest dev build).
@@ -72,9 +80,9 @@ while [ $# -gt 0 ]; do
     --channel) shift; CHANNEL="${1:?--channel needs a name}" ;;
     --details|--verbose) UT_DETAILS=1 ;;
     --dir) shift; INSTALL_DIR="${1:?--dir needs a path}" ;;
-    --line) shift; LINE="${1:?--line needs 5.8 or 5.9}" ;;
-    --5.9|--59) LINE="5.9" ;;
-    --5.8|--58) LINE="5.8" ;;
+    --line) shift; LINE="${1:?--line needs 5.8 or 5.9}"; LINE_EXPLICIT=1 ;;
+    --5.9|--59) LINE="5.9"; LINE_EXPLICIT=1 ;;
+    --5.8|--58) LINE="5.8"; LINE_EXPLICIT=1 ;;
     --allow-line-change) ALLOW_LINE_CHANGE=1 ;;
     -h|--help) echo "usage: install.command [--no-maps] [--nightly|--stable|--channel <name>] [--line 5.8|5.9] [--details] [--dir <path>]"; echo "  env: UT_MIN_SPEED=<bytes/s> abort+retry downloads slower than this for 45 s (default 65536; 0 = off), UT_LINE=5.8|5.9"; exit 0 ;;
     *) echo "unknown option: $1" >&2; exit 2 ;;
@@ -82,12 +90,19 @@ while [ $# -gt 0 ]; do
   shift
 done
 
+INTEL_FALLBACK=0
+if [ "$MAC59_ARM64_ONLY" = 1 ] && [ "$ARCH" != arm64 ] && [ "$LINE_EXPLICIT" = 0 ]; then
+  case "$LINE" in 5.9|59) LINE="5.8"; INTEL_FALLBACK=1 ;; esac
+fi
 case "$LINE" in
   5.8|58) LINE="5.8"; TAGINFIX="" ;;
   5.9|59) LINE="5.9"; TAGINFIX="59-"; MAPS_TAG="${MAPS_TAG%-v1}-v2" ;;   # 5.9: client-<plat>-59-<channel>, maps-<plat>-v2
   *) echo "unknown game line '$LINE' (use 5.8 or 5.9)" >&2; exit 2 ;;
 esac
 [ "$LINE" = 5.9 ] && BUNDLE_ID="com.itpick.UnrealTournament59"
+if [ "$LINE" = 5.9 ] && [ "$MAC59_ARM64_ONLY" = 1 ] && [ "$ARCH" != arm64 ]; then
+  echo "UE 5.9 for macOS is Apple Silicon only for now (this Mac is $ARCH): the 5.9 app would not run here. Use --line 5.8, or wait for the Universal 5.9 build." >&2; exit 2
+fi
 INSTALL_DIR_EXPLICIT=1
 if [ -z "$INSTALL_DIR" ]; then INSTALL_DIR_EXPLICIT=0; INSTALL_DIR="$HOME/UnrealTournament${LINE//./}"; fi
 BLUE=$'\033[1;34m'; GREEN=$'\033[1;32m'; YELLOW=$'\033[1;33m'; RED=$'\033[1;31m'; DIM=$'\033[2m'; NC=$'\033[0m'
@@ -199,6 +214,10 @@ mkdir -p "$INSTALL_DIR"; cd "$INSTALL_DIR"
 # ---- game line: notice + guard. An install dir belongs to ONE line. 5.9 is a fresh install that
 # cannot play with 5.8, so never let a 5.9 run overwrite a 5.8 install (or the reverse) by accident.
 # .ut-line is written by this installer; a dir without it that holds a 5.8 install is "5.8" (legacy).
+if [ "$INTEL_FALLBACK" = 1 ]; then
+  warn "UE 5.9 for Intel Macs is coming; the 5.9 client is Apple Silicon only so far. Installing UE 5.8 on this Mac for now."
+  warn "  (Re-run this installer later to move to 5.9 once the Universal build is out; it installs side by side.)"
+fi
 HAVE_LINE=""
 if [ -f .ut-line ]; then HAVE_LINE="$(tr -d ' \r\n' < .ut-line)"
 elif [ -e .installed-manifest.tsv ] || [ -e "$INSTALL_DIR/UnrealTournament.app" ]; then HAVE_LINE="5.8"; fi
