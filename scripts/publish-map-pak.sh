@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# publish-map-pak.sh [--no-sign | --sign-only | --dry-run] <linux|mac|win> [pak ...]
+# publish-map-pak.sh [--no-sign | --sign-only | --dry-run] [--no-archive] <linux|mac|win> [pak ...]
 #
 # Shared helper to push UE 5.9 map paks to release maps-<plat>-v2 as they are built, and keep that
 # release's signed index (release-index.json + .sig = the checksum list the installers verify) current.
@@ -10,6 +10,10 @@
 #   publish-map-pak.sh --sign-only win               just (re)sign the release
 #   publish-map-pak.sh --dry-run mac *.pak           validate names, show what would happen
 #
+# * Archive: after a successful upload each pak is also copied to the local master archive (node3:
+#   $UT_MAP_ARCHIVE = pick@192.168.69.3:/mnt/nvme/ut4/maps59, one dir per OS: linux/ win/ mac/) and that dir's
+#   SHA256SUMS is updated. Only run this helper on paks that passed their checks. An archive failure is a loud
+#   warning (exit 3 at the end) but never undoes the upload; --no-archive skips it; UT_MAP_ARCHIVE="" disables it.
 # * Only maps-<plat>-v2 is ever touched (v1 = 5.8 is never written). The release is created as a
 #   prerelease if missing. Paks already on the release with the same sha256 are skipped; a changed pak is
 #   replaced with --clobber (the old index is removed first so installers never see "signed but wrong").
@@ -20,8 +24,9 @@
 #   always lists every asset). Key: UT_SIGN_KEY_FILE / UT4_RELEASE_SIGNING_KEY / ~/.config/ut4-release-signing.
 # Needs: gh (logged in, write access to ut4-hub/ut4-install), jq, ssh-keygen, sha256sum or shasum.
 set -euo pipefail
-MODE=run
+MODE=run; ARCHIVE="${UT_MAP_ARCHIVE-pick@192.168.69.3:/mnt/nvme/ut4/maps59}"
 while [ $# -gt 0 ]; do case "$1" in
+  --no-archive) ARCHIVE=""; shift ;;
   --no-sign) MODE=nosign; shift ;; --sign-only) MODE=signonly; shift ;; --dry-run) MODE=dry; shift ;; *) break ;; esac; done
 PLAT="${1:?usage: publish-map-pak.sh [--no-sign|--sign-only|--dry-run] <linux|mac|win> [pak ...]}"; shift
 case "$PLAT" in linux|mac|win) ;; win64) PLAT=win ;; *) echo "X bad platform '$PLAT'" >&2; exit 1 ;; esac
@@ -79,5 +84,21 @@ for f in "$@"; do
   say "upload $n"; gh release upload "$TAG" "$f" -R "$REPO" --clobber >/dev/null; uploaded=$((uploaded+1))
 done
 say "$uploaded pak(s) uploaded"
-if [ "$MODE" = nosign ]; then say "not signed (--no-sign): run '$0 --sign-only $PLAT' after the batch"; exit 0; fi
-sign_now
+# local master copy (also for paks that were already identical on GitHub, so the archive converges)
+arc_rc=0
+if [ -n "$ARCHIVE" ]; then
+  ahost="${ARCHIVE%%:*}"; apath="${ARCHIVE#*:}/$PLAT"
+  if ssh -o BatchMode=yes -o ConnectTimeout=15 "$ahost" "mkdir -p '$apath'" 2>/dev/null; then
+    for f in "$@"; do
+      n=$(basename "$f"); sha=$(sha256of "$f")
+      if rsync -t -e "ssh -o BatchMode=yes" "$f" "$ahost:$apath/$n.part" >/dev/null 2>&1 \
+         && ssh -o BatchMode=yes "$ahost" "cd '$apath' && [ \"\$(sha256sum '$n.part' | cut -d' ' -f1)\" = '$sha' ] && mv -f '$n.part' '$n' \
+              && { grep -v '  $n\$' SHA256SUMS 2>/dev/null; echo '$sha  $n'; } | LC_ALL=C sort -k2 > SHA256SUMS.new && mv -f SHA256SUMS.new SHA256SUMS"; then
+        say "archived $n -> $ARCHIVE/$PLAT"
+      else say "WARNING: archive of $n FAILED (upload is fine)"; arc_rc=3; ssh -o BatchMode=yes "$ahost" "rm -f '$apath/$n.part'" 2>/dev/null || true; fi
+    done
+  else say "WARNING: cannot reach archive $ARCHIVE (upload is fine)"; arc_rc=3; fi
+fi
+if [ "$MODE" = nosign ]; then say "not signed (--no-sign): run '$0 --sign-only $PLAT' after the batch"; exit $arc_rc; fi
+sign_now || exit 1
+exit $arc_rc
