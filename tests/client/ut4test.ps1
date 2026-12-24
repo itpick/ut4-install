@@ -88,6 +88,8 @@ foreach ($ent in $entries) {
   if ($mode -eq "none") { $expectBots = $false; $url = $map }
   $cmds = "r100:ViewNextPlayer,$($s1):$ShotCmd,$($s2-4):obj list class=UTBot,$($s2):$ShotCmd," +
           "$($s3-8):obj list class=UTCharacter,$($s3):$ShotCmd"
+  # software renderers crawl once the last screenshot is queued; quit right after it (CSV is not written then, fps is meaningless on WARP anyway)
+  if ($Rhi -ne "native") { $cmds += ",$($s3+8):quit" }
   $argStr = "`"$url`" -windowed -ResX=$resX -ResY=$resY -nosound -unattended -NOSPLASH -log -nocrashreports -NoCrashReportClient " +
             "-benchmark -fps=$Fps -benchmarkseconds=$($Secs+$benchPad) -csvCaptureFrames=$frames `"-csvExecCmds=$cmds`" -ExecCmds=`"stat unit`" $rhiArgs $offArg $Extra"
   $sw = [Diagnostics.Stopwatch]::StartNew()
