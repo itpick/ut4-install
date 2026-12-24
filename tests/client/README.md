@@ -30,6 +30,7 @@ Windows (PowerShell):
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File tests\client\ut4test.ps1 -ClientDir F:\ut4ct\client -Maps tests\client\maps.txt -Rhi warp
 # -Rhi warp (default) | d3d11warp | native      -Secs 60   -WallSec 600   -Offscreen $true
+# -ShotCmd Shot   -Lite $true   (see "Windows without a GPU" below)
 ```
 
 Output goes to `<OUTDIR>/<run-id>/`: `report.html` (screenshot thumbnails embedded, per-map verdict,
@@ -75,6 +76,25 @@ Counts are split into *known* (the asset or pattern is listed in `baseline.json`
 and *new*. Rebuild the baseline from a fresh cook with
 `make_baseline.py <cook.log> baseline.json`. Thresholds live in `analyze.py` (`DEFAULT_CFG`) and can be
 overridden under `"thresholds"` in `baseline.json`.
+
+## Windows without a GPU (QXL VM, `-Rhi warp`)
+
+Findings from the 5.8 client on the GPU-less build VM (Win11, 14 vCPU, 20 GB):
+
+* Plain D3D12/D3D11 fail ("D3D11-compatible GPU required"). **`-warp` works**: D3D12 WARP ("Microsoft Basic Render Driver",
+  FL 12_1, SM 6.7) is picked up, the engine initialises, the map loads and bots play.
+* **`-d3d11 -warp` does not work**: "Failed to choose a D3D11 Adapter" (the D3D11 RHI ignores `-warp`).
+* The VM session has no interactive desktop, so swap-chain creation fails (`DXGI_ERROR_NOT_CURRENTLY_AVAILABLE`);
+  the runner therefore always adds `-RenderOffscreen`.
+* WARP + the D3D12 residency manager dies with "Out of video memory" (`pSet->Open()` in D3D12Residency.h);
+  the runner adds `-ini:Engine:[SystemSettings]:D3D12.ResidencyManagement=0`.
+* WARP is very slow and memory hungry (10-15 GB resident at full quality; the game thread then times out after 120 s
+  waiting on the render thread). `-Lite $true` (default for warp) renders at 640x360 with Lumen/Nanite/VSM/AA/DOF/bloom
+  off, a small texture pool and `g.TimeoutForBlockOnRenderFence=3600000`; plan on roughly 1-2 s/frame, so use
+  `-Secs 6` (about 10 minutes per map) and `-ShotCmd Shot`. This verifies the client boots, loads the map and renders
+  something sane, not performance.
+* The client dir is modified (Saved/ is written), so run against a copy. Outbound traffic is blocked by firewall rules
+  named `ut4test-block-*`.
 
 ## Environment notes
 
