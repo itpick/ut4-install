@@ -77,6 +77,38 @@ and *new*. Rebuild the baseline from a fresh cook with
 `make_baseline.py <cook.log> baseline.json`. Thresholds live in `analyze.py` (`DEFAULT_CFG`) and can be
 overridden under `"thresholds"` in `baseline.json`.
 
+## Viewpoint screenshot mode (`ut4view.sh`)
+
+For checking a converted map's lighting and layout by eye. Linux only for now (the Windows/WARP variant comes with the 5.9 run).
+
+```sh
+tests/client/ut4view.sh [-P map.pak] [-p preview.jpg] [-R 1920x1080] [-S 45] [-o OUT] <client-dir> <Map> <viewpoints.json>
+# e.g. stock map, no extra pak:
+tests/client/ut4view.sh -o /tmp/vt /path/to/StagedBuilds/Linux DM-Chill tests/client/examples/viewpoints-DM-Chill.json
+# converted map: mount its pak next to the client's paks, show the UTCC preview beside the shots
+tests/client/ut4view.sh -P DM-Foo_P.pak -p previews/DM-Foo.jpg <client-dir> DM-Foo viewpoints-DM-Foo.json
+```
+
+`viewpoints.json` is a list (or `{"viewpoints": [...]}`) of `{"name", "loc": [x,y,z], "rot": [pitch,yaw,roll]}`. You can get
+coordinates from the client with the console command `BugIt`, which logs a ready-made `BugItGo x y z pitch yaw roll` line.
+
+Output in `<OUT>/<run-id>/<Map>/`: `shots/NN-<name>.png`, `contact.png` (contact sheet), `index.json` (gallery data: per
+viewpoint name, requested and actually reached pose, screenshot path, pixel metrics, flags), `report.html` (original preview
+beside each converted shot) and the raw `saved/` logs. The extra pak(s) are hard-linked into a per-run Paks dir; the client dir
+is never modified. Runs with no network, no bots, no crash reporter.
+
+How it positions the camera (all of this was needed; `BugItGo` alone does not work for a UT spectator):
+* **No bots** (`?ForceNoBots=1`; `BotFill=0` is overridden offline) and the match is started with `ke * StartMatch`.
+* The camera is a **real player** with `?ForceRespawn=1`, not a spectator: the UT spectator uses a chase/auto camera that
+  ignores the pawn's position. The runner waits 700 frames (about 23 s) so the match intro/line-up camera is finished.
+* `set CharacterMovementComponent GravityScale 0` stops the pawn falling between the teleport and the shot, `God` stops
+  nothing from killing it, `ShowFlag.SkeletalMeshes 0` hides the first-person weapon, `ShowHUD` hides the HUD.
+  Caveat: skeletal meshes in the map itself (animated props) are hidden in these shots too.
+* Each viewpoint: `BugItGo` at frame F, `BugIt` (logs the pose actually reached) and `HighResShot` at F+`-S` (default 45 frames
+  at a fixed 30 fps, long enough for streaming and eye adaptation). `view_report.py` flags viewpoints that ended more than
+  100 uu or 10 degrees from the request, black/flat/checkerboard/magenta shots, and a map that did not load or crashed.
+* `UT4VIEW_WARM=<frames>` changes the warm-up, `UT4VIEW_EXTRA_CMDS="frame:cmd,..."` injects extra timed console commands.
+
 ## Windows without a GPU (QXL VM, `-Rhi warp`)
 
 Findings from runs w1-w11 of the 5.8 shipped client on the GPU-less build VM (Win11, 14 vCPU, 20 GB). The 5.8
