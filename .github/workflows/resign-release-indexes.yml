@@ -1,0 +1,40 @@
+name: Refresh signed release indexes
+
+# Signed release indexes expire (90 days by default; see docs/SIGNING.md) so a stolen or stale
+# index cannot be replayed forever. This re-signs every release that ALREADY has an index with a
+# fresh sequence number + expiry, monthly. It never signs a release that currently has no index
+# (a publisher removes the index while it updates a release, and re-signs when it is done), and it
+# never changes any other asset. First-time signing is done by the publish scripts or by hand:
+#   scripts/sign-release.sh <plat> <stable|nightly|store|maps>
+on:
+  schedule:
+    - cron: "17 5 1,15 * *"     # 1st and 15th, 05:17 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: write   # upload release assets
+
+concurrency:
+  group: resign-release-indexes
+  cancel-in-progress: false
+
+jobs:
+  resign:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      UT4_RELEASE_SIGNING_KEY: ${{ secrets.UT4_RELEASE_SIGNING_KEY }}
+      UT_SIGN_REFRESH_ONLY: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - name: Re-sign existing indexes
+        run: |
+          set -uo pipefail
+          [ -n "${UT4_RELEASE_SIGNING_KEY:-}" ] || { echo "::error::UT4_RELEASE_SIGNING_KEY secret is not set"; exit 1; }
+          fail=0
+          for plat in linux mac win64; do
+            for ch in stable nightly store maps; do
+              bash scripts/sign-release.sh "$plat" "$ch" || { echo "::error::re-sign failed: $plat $ch"; fail=1; }
+            done
+          done
+          exit $fail

@@ -44,8 +44,16 @@ if [ -z "$dst_rid" ]; then
 fi
 
 # assets to mirror: everything except .pdb (never shipped) and the split index noise
-names=$(GH "$API/releases/$src_rid/assets?per_page=100" | jq -r '.[] | select(.name|test("\\.pdb$")|not) | .name')
+# (the release-index files are never mirrored: an index is bound to its own tag. Stable gets its own, signed below.)
+names=$(GH "$API/releases/$src_rid/assets?per_page=100" | jq -r '.[] | select((.name|test("\\.pdb$")|not) and (.name|test("^release-index\\.json(\\.sig)?$")|not)) | .name')
 [ -n "$names" ] || { echo "X source release has no assets"; exit 1; }
+
+# Drop stable's old signed index before its assets change: until the new one is signed below the
+# release reads "unsigned" (tolerated in soft mode), not "signed but wrong" (fatal for installers).
+for iname in release-index.json release-index.json.sig; do
+  old=$(GH "$API/releases/$dst_rid/assets?per_page=100" | jq -r --arg n "$iname" '.[]|select(.name==$n)|.id')
+  [ -n "$old" ] && GH -X DELETE "$API/releases/assets/$old" >/dev/null
+done
 
 fail=0
 while IFS= read -r name; do
@@ -85,6 +93,14 @@ if [ "$fail" = 0 ]; then
     printf '%s\n' "$names" | grep -qxF "$aname" && continue
     GH -X DELETE "$API/releases/assets/$aid" >/dev/null && say "  removed stale $aname"
   done
+fi
+
+if [ "$fail" = 0 ]; then
+  # sign the promoted stable release (docs/SIGNING.md); UT_SIGN_REQUIRED=1 makes a failure fatal
+  if ! GH_TOKEN="${GH_TOKEN:-$TOKEN}" bash "$(cd "$(dirname "$0")" && pwd)/sign-release.sh" "$PLAT" stable; then
+    if [ "${UT_SIGN_REQUIRED:-0}" = 1 ]; then echo "X signing failed (UT_SIGN_REQUIRED=1)"; exit 1; fi
+    say "WARNING: $DST_TAG NOT signed (soft-mode installers will warn). Re-run: scripts/sign-release.sh $PLAT stable"
+  fi
 fi
 
 if [ "$fail" = 0 ]; then

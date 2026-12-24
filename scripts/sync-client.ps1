@@ -9,7 +9,7 @@ param([string]$Platform, [string]$BuildTag, [string]$InstallDir)
 $ErrorActionPreference = "Stop"
 $Repo     = if ($env:UT_REPO) { $env:UT_REPO } else { "ut4-hub/ut4-install" }
 $StoreTag = "client-$Platform-store"
-$DlBase   = "https://github.com/$Repo/releases/download"
+$DlBase   = if ($env:UT_RELEASE_BASE) { $env:UT_RELEASE_BASE } else { "https://github.com/$Repo/releases/download" }   # UT_RELEASE_BASE: test hook
 $Par      = if ($env:UT_PAR) { [int]$env:UT_PAR } else { 6 }
 # Optional self-hosted mirror (CDN/origin) tried first for the manifest + every block, with
 # GitHub as the backup/source of truth (ut4-install#23). Off by default: empty = zero behavior
@@ -71,6 +71,35 @@ if ($MirrorBase) {
 if (-not $gotManifest) {
   try { Invoke-WebRequest -Uri "$DlBase/$BuildTag/manifest.tsv" -OutFile $mfile -UseBasicParsing }
   catch { throw "no manifest.tsv at $BuildTag" }
+}
+# 1b) verify the signed release index and pin the manifest to it (docs/SIGNING.md). Signed-but-wrong
+# is fatal in both modes; an unsigned release only warns unless UT_REQUIRE_SIGNATURE=1. Errors are
+# tagged UT_SIGFAIL so install.ps1 does not "fall back" to another download path for them.
+if (-not (Get-Command UT-Verify-Index -ErrorAction SilentlyContinue)) {
+  $rawBase = if ($env:UT_RAW_BASE) { $env:UT_RAW_BASE } else { "https://raw.githubusercontent.com/$Repo/main" }
+  try {
+    $libtext = (Invoke-WebRequest -Uri "$rawBase/scripts/ut-verify.ps1" -UseBasicParsing).Content
+    if ($libtext -is [byte[]]) { $libtext = [Text.Encoding]::UTF8.GetString($libtext) }
+    . ([ScriptBlock]::Create($libtext))
+  } catch {}
+}
+$signed = $false
+if (Get-Command UT-Verify-Index -ErrorAction SilentlyContinue) {
+  $env:UT_REPO = $Repo; if ($MirrorBase) { $env:UT_MIRROR_BASE = $MirrorBase }
+  $src = UT-Verify-Index $BuildTag (Join-Path $InstallDir ".ut-seq")
+  if ($src -eq 1) { throw "UT_SIGFAIL: signed release index for $BuildTag did not verify" }
+  if ($src -eq 0) {
+    $signed = $true; Detail "release index signature OK (sequence $($global:UT_IdxSeq))"
+    if (-not (UT-Check-File $mfile "manifest.tsv")) {
+      # a mirror may be stale: retry the manifest straight from GitHub before giving up
+      try { Invoke-WebRequest -Uri "$DlBase/$BuildTag/manifest.tsv" -OutFile $mfile -UseBasicParsing } catch {}
+      if (-not (UT-Check-File $mfile "manifest.tsv")) { throw "UT_SIGFAIL: manifest.tsv does not match the signed index" }
+    }
+  }
+} elseif ($env:UT_REQUIRE_SIGNATURE -eq '1') {
+  throw "UT_SIGFAIL: signature verification unavailable (could not load ut-verify.ps1) and UT_REQUIRE_SIGNATURE=1"
+} else {
+  Write-Host "!   signature library unavailable - continuing WITHOUT signature verification" -ForegroundColor Yellow
 }
 $files = @()
 foreach ($ln in (Get-Content $mfile)) {
