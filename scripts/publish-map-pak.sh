@@ -1,0 +1,83 @@
+#!/usr/bin/env bash
+# publish-map-pak.sh [--no-sign | --sign-only | --dry-run] <linux|mac|win> [pak ...]
+#
+# Shared helper to push UE 5.9 map paks to release maps-<plat>-v2 as they are built, and keep that
+# release's signed index (release-index.json + .sig = the checksum list the installers verify) current.
+# Used by every agent that produces map paks (stock maps, converted community maps).
+#
+#   publish-map-pak.sh linux /mnt/nvme/ut4/maps59-Linux/DM-Chill-LinuxNoEditor.pak ...   upload, then sign
+#   publish-map-pak.sh --no-sign win a.pak b.pak     upload only (batch several groups, then:)
+#   publish-map-pak.sh --sign-only win               just (re)sign the release
+#   publish-map-pak.sh --dry-run mac *.pak           validate names, show what would happen
+#
+# * Only maps-<plat>-v2 is ever touched (v1 = 5.8 is never written). The release is created as a
+#   prerelease if missing. Paks already on the release with the same sha256 are skipped; a changed pak is
+#   replaced with --clobber (the old index is removed first so installers never see "signed but wrong").
+# * Pak names: must contain a dash; <Map>-<Plat>NoEditor.pak like v1 (LinuxNoEditor / WindowsNoEditor /
+#   MacNoEditor); only [A-Za-z0-9._+-]. Patch paks end _P.pak.
+# * Signing is serialised: a local lock (mkdir) stops two runs on one host, and after signing the helper
+#   re-reads the release and re-signs if an upload from another host/agent landed in between (so the final index
+#   always lists every asset). Key: UT_SIGN_KEY_FILE / UT4_RELEASE_SIGNING_KEY / ~/.config/ut4-release-signing.
+# Needs: gh (logged in, write access to ut4-hub/ut4-install), jq, ssh-keygen, sha256sum or shasum.
+set -euo pipefail
+MODE=run
+while [ $# -gt 0 ]; do case "$1" in
+  --no-sign) MODE=nosign; shift ;; --sign-only) MODE=signonly; shift ;; --dry-run) MODE=dry; shift ;; *) break ;; esac; done
+PLAT="${1:?usage: publish-map-pak.sh [--no-sign|--sign-only|--dry-run] <linux|mac|win> [pak ...]}"; shift
+case "$PLAT" in linux|mac|win) ;; win64) PLAT=win ;; *) echo "X bad platform '$PLAT'" >&2; exit 1 ;; esac
+REPO="${UT_REPO:-ut4-hub/ut4-install}"; TAG="maps-$PLAT-v2"
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+sha256of() { if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1" | cut -d' ' -f1; else shasum -a 256 "$1" | awk '{print $1}'; fi; }
+say() { echo "[map-pak $PLAT] $*"; }
+LOCK="${TMPDIR:-/tmp}/ut4-maps-$PLAT-v2.lock"
+lock()   { local n=0; until mkdir "$LOCK" 2>/dev/null; do n=$((n+1)); [ $n -gt 120 ] && { echo "X lock $LOCK held too long (stale? rmdir it)" >&2; exit 1; }; sleep 5; done; trap 'rmdir "$LOCK" 2>/dev/null || true' EXIT; }
+
+validate() {
+  local f n bad=0
+  for f in "$@"; do
+    n=$(basename "$f")
+    [ -f "$f" ] || { echo "X no such file: $f" >&2; bad=1; continue; }
+    case "$n" in *.pak) ;; *) echo "X not a .pak: $n" >&2; bad=1 ;; esac
+    case "$n" in *-*) ;; *) echo "X pak name has no dash (UE will not mount it): $n" >&2; bad=1 ;; esac
+    case "$n" in *[!A-Za-z0-9._+-]*) echo "X unsafe character in pak name: $n" >&2; bad=1 ;; esac
+    sz=$(wc -c < "$f" | tr -d ' '); { [ "$sz" -gt 0 ] && [ "$sz" -lt 2000000000 ]; } || { echo "X $n: size $sz (must be 1 B .. <2 GB)" >&2; bad=1; }
+  done
+  [ "$bad" = 0 ]
+}
+
+sign_now() {
+  local try missing
+  for try in 1 2 3 4; do
+    bash "$HERE/sign-release.sh" "$PLAT" maps59
+    # every asset must be listed in the index we just uploaded (another agent may have uploaded meanwhile)
+    gh release download "$TAG" -R "$REPO" -p release-index.json -O - --clobber 2>/dev/null > "${TMPDIR:-/tmp}/idx.$$" || true
+    missing=$(gh release view "$TAG" -R "$REPO" --json assets -q '.assets[].name' | grep -vE '^release-index\.json(\.sig)?$' | while read -r a; do grep -qF "\"$a\"" "${TMPDIR:-/tmp}/idx.$$" || echo "$a"; done)
+    rm -f "${TMPDIR:-/tmp}/idx.$$"
+    [ -z "$missing" ] && { say "index current ($TAG)"; return 0; }
+    say "assets landed during signing, re-signing: $(echo $missing | tr '\n' ' ')"
+  done
+  echo "X index still stale after retries" >&2; return 1
+}
+
+if [ "$MODE" = signonly ]; then lock; sign_now; exit $?; fi
+[ $# -gt 0 ] || { echo "X no pak files given" >&2; exit 1; }
+validate "$@"
+if [ "$MODE" = dry ]; then for f in "$@"; do say "would upload $(basename "$f") ($(wc -c < "$f" | tr -d ' ') bytes)"; done; say "dry run: nothing uploaded"; exit 0; fi
+
+lock
+gh release view "$TAG" -R "$REPO" >/dev/null 2>&1 || gh release create "$TAG" -R "$REPO" --prerelease --latest=false \
+  --title "UT4 Maps ($PLAT) v2 (UE 5.9)" --notes "UE 5.9 maps (network version 59000000). Not compatible with 5.8 clients." >/dev/null
+have=$(gh release view "$TAG" -R "$REPO" --json assets -q '.assets[]|"\(.name) \(.digest // "")"')
+uploaded=0
+for f in "$@"; do
+  n=$(basename "$f"); sha=$(sha256of "$f")
+  if printf '%s\n' "$have" | grep -qxF "$n sha256:$sha"; then say "have $n (identical)"; continue; fi
+  if printf '%s\n' "$have" | grep -q "^$n "; then   # replacing: drop the index first, it would pin the old hash
+    gh release delete-asset "$TAG" release-index.json -R "$REPO" --yes >/dev/null 2>&1 || true
+    gh release delete-asset "$TAG" release-index.json.sig -R "$REPO" --yes >/dev/null 2>&1 || true
+  fi
+  say "upload $n"; gh release upload "$TAG" "$f" -R "$REPO" --clobber >/dev/null; uploaded=$((uploaded+1))
+done
+say "$uploaded pak(s) uploaded"
+if [ "$MODE" = nosign ]; then say "not signed (--no-sign): run '$0 --sign-only $PLAT' after the batch"; exit 0; fi
+sign_now

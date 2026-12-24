@@ -33,7 +33,7 @@ jobs:
           [ -n "${UT4_RELEASE_SIGNING_KEY:-}" ] || { echo "::error::UT4_RELEASE_SIGNING_KEY secret is not set"; exit 1; }
           fail=0
           for plat in linux mac win64; do
-            for ch in stable nightly store maps; do
+            for ch in stable nightly store maps 59-stable 59-nightly store-59 maps59; do
               bash scripts/sign-release.sh "$plat" "$ch" || { echo "::error::re-sign failed: $plat $ch"; fail=1; }
             done
           done
