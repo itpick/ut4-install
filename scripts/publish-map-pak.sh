@@ -70,8 +70,16 @@ validate "$@"
 if [ "$MODE" = dry ]; then for f in "$@"; do say "would upload $(basename "$f") ($(wc -c < "$f" | tr -d ' ') bytes)"; done; say "dry run: nothing uploaded"; exit 0; fi
 
 lock
-gh release view "$TAG" -R "$REPO" >/dev/null 2>&1 || gh release create "$TAG" -R "$REPO" --prerelease --latest=false \
-  --title "UT4 Maps ($PLAT) v2 (UE 5.9)" --notes "UE 5.9 maps (network version 59000000). Not compatible with 5.8 clients." >/dev/null
+# Create the release only when GitHub says it does not exist: a transient API error on "view" must not
+# turn into a create attempt (which fails with "tag_name already exists" and aborts the upload).
+rel_exists() { local i out; for i in 1 2 3 4; do
+    if out=$(gh release view "$TAG" -R "$REPO" --json tagName -q .tagName 2>&1); then return 0; fi
+    case "$out" in *"release not found"*|*"Not Found"*) return 1;; esac; sleep $((i*3)); done; return 2; }
+rel_exists; rc=$?
+if [ $rc -eq 1 ]; then
+  gh release create "$TAG" -R "$REPO" --prerelease --latest=false \
+    --title "UT4 Maps ($PLAT) v2 (UE 5.9)" --notes "UE 5.9 maps (network version 59000000). Not compatible with 5.8 clients." >/dev/null
+elif [ $rc -eq 2 ]; then say "ERROR: cannot reach release $TAG (GitHub API); not uploading"; exit 1; fi
 have=$(gh release view "$TAG" -R "$REPO" --json assets -q '.assets[]|"\(.name) \(.digest // "")"')
 uploaded=0
 for f in "$@"; do
