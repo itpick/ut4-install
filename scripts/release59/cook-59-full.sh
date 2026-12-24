@@ -8,6 +8,7 @@
 #      else /mnt/nvme/ut4/maps-59.txt)  COMMUNITY=0|1 (add the non-stock [community] maps; default 0 client, 1 server)  RISKY_MODE=pass|merge|skip (default pass)  UT4_DDC_DISABLE=1
 # RISKY_MODE: pass = DM-Underland cooked in its own pass AFTER the main list (a crash cannot abort the main cook; the
 #   cooker is run with -iterate so the main output is kept); merge = in the main list; skip = never. See maps-59.txt.
+# Every cook passes -ini:Engine:[ConsoleVariables]:p.BodySetupSkipDDCThreshold=2000000000 (BSP collision workaround, docs/RELEASE-5.9.md).
 set -uo pipefail
 MODE="${1:-client}"; case "$MODE" in client|server) ;; *) echo "usage: $0 client|server" >&2; exit 2;; esac
 R=/mnt/nvme/ut4; E="${E:-$R/ue59}"; HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -28,6 +29,7 @@ UAT() { docker run --rm --name "ut4-cook-59-$MODE" --network none "${UT4_DDC_DOC
   ./Engine/Build/BatchFiles/RunUAT.sh -nocompileuat BuildCookRun -project="$E/UnrealTournament/UnrealTournament.uproject" -noP4 \
   -skipbuild -nocompileeditor -IgnoreCookErrors -utf8output \
   -ini:Engine:[CookSettings]:MemoryMaxUsedPhysical=40000 -ini:Engine:[CookSettings]:MemoryMinFreePhysical=6000 \
+  -ini:Engine:[ConsoleVariables]:p.BodySetupSkipDDCThreshold=2000000000 \
   "${UT4_DDC_UAT[@]}" "$@"; }
 step "maps: base=$(echo "$BASE"|tr '+' '\n'|wc -l) all=$(echo "$ALL"|tr '+' '\n'|wc -l) risky=$RISKY ($RISKY_MODE) list=$LIST"
 [ "${DRY_RUN:-0}" = 1 ] && { echo "BASE=$BASE"; echo "ALL=$ALL"; echo "RISKY=$RISKY"; exit 0; }

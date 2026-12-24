@@ -3,7 +3,7 @@ Mirrors /Volumes/UE59Mac/logs/cook.sh (7-map cook, exit 0 in 6631 s). Two passes
 pass 2 fills Saved/Cooked/Mac with every stock map for per-map paks. Expect several hours for pass 2.
 
 cd /Volumes/UE59Mac/UnrealEngine
-COMMON='-project=/Volumes/UE59Mac/UnrealEngine/UnrealTournament/UnrealTournament.uproject -noP4 -platform=Mac -clientconfig=Development -skipbuild -nocompileeditor -IgnoreCookErrors -utf8output -nocrashreports -ini:Engine:[CookSettings]:CookProcessCount=1'
+COMMON='-project=/Volumes/UE59Mac/UnrealEngine/UnrealTournament/UnrealTournament.uproject -noP4 -platform=Mac -clientconfig=Development -skipbuild -nocompileeditor -IgnoreCookErrors -utf8output -nocrashreports -ini:Engine:[CookSettings]:CookProcessCount=1 -ini:Engine:[ConsoleVariables]:p.BodySetupSkipDDCThreshold=2000000000'
 DDC='-AdditionalCookerOptions=-DDC=Default -SharedDataCachePath=$HOME/mnt/ut4-ddc -nocrashreports'
 
 # pass 1: thin client (unchanged from the 7-map cook)
