@@ -32,9 +32,16 @@ mk "client-$PLAT-stable"     "client-$PLAT-store"    "client UE5.8"
 mk "client-$PLAT-nightly"    "client-$PLAT-store"    "client UE5.8 nightly"
 mk "client-$PLAT-59-nightly" "client-$PLAT-store-59" "client UE5.9 nightly"
 mk "client-$PLAT-59-stable"  "client-$PLAT-store-59" "client UE5.9 stable"
+# slow-link fixture: two 400 KB blocks in the 5.9 store + a tag that needs both (served by a throttled HTTP server below)
+mkdir -p "$R/client-$PLAT-59-slow"; : > "$R/client-$PLAT-59-slow/manifest.tsv"
+for n in 1 2; do
+  head -c 400000 /dev/urandom > "$W/slow$n.bin"; sha=$(shasum -a 256 "$W/slow$n.bin" | cut -d' ' -f1); eval "SLOWSHA_$n=$sha"
+  cp "$W/slow$n.bin" "$R/client-$PLAT-store-59/$sha"
+  printf 'SlowTest/slow%s.bin\t%s\t400000\t%s\t0\n' "$n" "$sha" "$sha" >> "$R/client-$PLAT-59-slow/manifest.tsv"
+done
 for v in v1 v2; do d="$R/maps-$PLAT-$v"; mkdir -p "$d"; echo "map-$v" > "$d/CTF-Test-$v.pak"
   jq -n --arg u "file://$d/CTF-Test-$v.pak" --arg n "CTF-Test-$v.pak" --argjson z "$(wc -c < "$d/CTF-Test-$v.pak" | tr -d ' ')" '{assets:[{name:$n,size:$z,browser_download_url:$u}]}' > "$W/api/releases/tags/maps-$PLAT-$v"; done
-for c in stable nightly store 59-nightly 59-stable store-59 maps maps59; do
+for c in stable nightly store 59-nightly 59-stable 59-slow store-59 maps maps59; do
   d="$R/client-$PLAT-$c"; case "$c" in stable|nightly|store|59-*|store-59) ;; maps) d="$R/maps-$PLAT-v1" ;; maps59) d="$R/maps-$PLAT-v2" ;; esac
   sign "$d" "$PLAT" "$c" >/dev/null 2>"$W/sign.err" || { echo "sign $c failed"; cat "$W/sign.err"; exit 2; }
 done
@@ -105,6 +112,47 @@ check "  ...5.9 stable build in ~/UnrealTournament59" "grep -q 'client UE5.9 sta
 check "  ...old 5.8 install untouched"             "grep -q 'client UE5.8\$' '$D58/$P58/hello.txt'"
 expect "flipped installer, --line 5.8 still updates 5.8" 0 I "$W/installer.flipped.sh" --line 5.8
 check "  ...5.8 folder still 5.8"                   "[ \"\$(cat '$D58/.ut-line')\" = 5.8 ]"
+
+echo "== slow link: stall protection falls back to a plain download (UT_MIN_SPEED)"
+PY="${PY:-$(command -v python3 || true)}"
+if [ -n "$PY" ]; then
+  cat > "$W/slow.py" <<'PYEOF'
+import http.server, os, re, sys, time
+ROOT = sys.argv[2]
+class H(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):
+        p = os.path.join(ROOT, self.path.lstrip('/').split('?')[0])
+        if not os.path.isfile(p): self.send_error(404); return
+        size = os.path.getsize(p); start = 0; code = 200
+        m = re.match(r'bytes=(\d+)-', self.headers.get('Range', ''))
+        if m: start = int(m.group(1)); code = 206
+        self.send_response(code); self.send_header('Content-Length', str(size - start)); self.send_header('Accept-Ranges', 'bytes')
+        if code == 206: self.send_header('Content-Range', 'bytes %d-%d/%d' % (start, size - 1, size))
+        self.end_headers()
+        with open(p, 'rb') as f:
+            f.seek(start)
+            while True:
+                b = f.read(4096)
+                if not b: break
+                try: self.wfile.write(b)
+                except Exception: return
+                time.sleep(0.02 if size > 100000 else 0)      # ~200 KB/s for the big block, instant for small files
+    def log_message(self, *a): pass
+http.server.ThreadingHTTPServer(('127.0.0.1', int(sys.argv[1])), H).serve_forever()
+PYEOF
+  SPORT=$((30000 + $$ % 20000)); "$PY" -I "$W/slow.py" "$SPORT" "$R" & SPID=$!; sleep 1
+  SYNC() {  # SYNC <env assignments...>: sync the slow tag over HTTP at ~200 KB/s
+    rm -rf "$W/d2"; mkdir -p "$W/d2"; printf 1 > "$W/d2/.st"
+    ( cd "$ROOT" && env UT_RELEASE_BASE="http://127.0.0.1:$SPORT" UT_PAR=1 UT_STATEF="$W/d2/.st" "$@" bash scripts/sync-client.sh "$PLAT" "client-$PLAT-59-slow" "$W/d2" )
+  }
+  expect "slow link: below-threshold speed still completes (fallback)" 0 SYNC UT_MIN_SPEED=1000000 UT_STALL_TIME=2
+  check "  ...both files intact"                   "[ \"\$(shasum -a 256 '$W/d2/SlowTest/slow1.bin' | cut -d' ' -f1)\" = '$SLOWSHA_1' ] && [ \"\$(shasum -a 256 '$W/d2/SlowTest/slow2.bin' | cut -d' ' -f1)\" = '$SLOWSHA_2' ]"
+  logged "slow/stalled connection"
+  expect "slow link: UT_MIN_SPEED=0 disables the protection" 0 SYNC UT_MIN_SPEED=0
+  check "  ...both files intact"                   "[ \"\$(shasum -a 256 '$W/d2/SlowTest/slow1.bin' | cut -d' ' -f1)\" = '$SLOWSHA_1' ] && [ \"\$(shasum -a 256 '$W/d2/SlowTest/slow2.bin' | cut -d' ' -f1)\" = '$SLOWSHA_2' ]"
+  if grep -q "slow/stalled" "$W/last.log"; then bad "  ...no stall handling when disabled" "stall message seen"; else ok "  ...no stall handling when disabled"; fi
+  kill "$SPID" 2>/dev/null; wait "$SPID" 2>/dev/null
+else echo "(python3 missing - slow-link test skipped)"; fi
 
 echo "== ut4-play: exchange auth is the default for a 5.9 install"
 fresh; I "$TRIM" --line 5.9 --nightly >/dev/null 2>&1; I "$TRIM" --line 5.8 >/dev/null 2>&1

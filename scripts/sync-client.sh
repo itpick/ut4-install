@@ -16,6 +16,20 @@ STORE_TAG="client-${PLAT}-store"
 case "$BUILD_TAG" in client-"${PLAT}"-59-*) STORE_TAG="client-${PLAT}-store-59" ;; esac
 DLBASE="${UT_RELEASE_BASE:-https://github.com/$REPO/releases/download}"   # UT_RELEASE_BASE: test hook (file:// ok)
 PAR="${UT_PAR:-6}"
+UT_STALLF="${UT_STALLF:-$DEST/.ut-stall}"; rm -f "$UT_STALLF"
+# -- download stall protection (docs/RELEASE-5.9.md) -------------------------------------------------------------
+# GitHub sometimes serves a connection at ~25 KB/s for hours while a fresh one runs at 30 MB/s. dl() aborts a transfer
+# slower than UT_MIN_SPEED bytes/s for UT_STALL_TIME seconds and retries on a new connection (resuming with -C -); if
+# that still fails it makes ONE final plain attempt with no speed limit, so genuinely slow links still finish.
+# UT_MIN_SPEED=0 turns the protection off. A stall abort leaves a marker so callers halve their parallelism.
+UT_MIN_SPEED="${UT_MIN_SPEED:-65536}"; UT_STALL_TIME="${UT_STALL_TIME:-45}"
+dl() {   # dl <curl args...>
+  if [ "$UT_MIN_SPEED" -gt 0 ] 2>/dev/null; then
+    curl "$@" --retry 6 --retry-delay 2 --speed-limit "$UT_MIN_SPEED" --speed-time "$UT_STALL_TIME" && return 0
+    : > "$UT_STALLF" 2>/dev/null || true
+  fi
+  curl "$@" --retry 3 --retry-delay 2
+}
 # Optional self-hosted mirror (CDN/origin) tried first for the manifest + every block, with
 # GitHub as the backup/source of truth (ut4-install#23). Off by default: empty = zero behavior
 # change. Layout must mirror GitHub Releases exactly: $UT_MIRROR_BASE/<tag>/<asset>.
@@ -161,8 +175,9 @@ if [ "$NEED" -gt 0 ]; then
       echo "$b" >> "$TMP/fetched.txt"
       # download to <block>.dl and rename only on success: a killed run must not leave a
       # partial block under its real name (.part-* blocks are accepted if merely non-empty)
-      ( curl -fL --retry 3 --retry-delay 2 -o "$out.dl" "$base/$STORE_TAG/$b" >/dev/null 2>&1 && mv -f "$out.dl" "$out" ) &
+      ( dl -fL -C - -o "$out.dl" "$base/$STORE_TAG/$b" >/dev/null 2>&1 && mv -f "$out.dl" "$out" ) &
       pids="$pids $!"; RUNNING=$((RUNNING+1))
+      if [ -e "$UT_STALLF" ]; then rm -f "$UT_STALLF"; [ "$PAR" -gt 1 ] && PAR=$(( (PAR + 1) / 2 )); detail "slow/stalled connection - downloading $PAR at a time"; fi
       while [ "$RUNNING" -ge "$PAR" ]; do sleep 0.2; reap_blocks; done
       prog $((BDONE*100/total)) "$BDONE / $total files"
     done < "$list"

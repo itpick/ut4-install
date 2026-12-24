@@ -146,6 +146,26 @@ if ($need.Count -eq 0) {
   # download with integrity verification: each single-sha block must hash to its name; corrupt or
   # truncated blocks are dropped and re-fetched (a non-empty but short block would otherwise
   # assemble into a bad file). No -C - resume: rm a bad partial and pull it fresh.
+# -- download stall protection (docs/RELEASE-5.9.md) --------------------------------------------------------------
+  # GitHub sometimes serves a connection at ~25 KB/s for hours while a fresh one runs at 30 MB/s. Curl-Spawn starts curl.exe so
+  # that a transfer slower than UT_MIN_SPEED bytes/s (default 65536; 0 = off) for UT_STALL_TIME s (default 45) is aborted and
+  # retried on a new connection (resuming with -C -); if that still fails ONE final plain attempt (no speed limit) runs, so
+  # slow links still finish. A stall abort drops a marker file; callers halve their parallelism when they see it.
+  function Curl-Spawn([string]$curl, [string]$curlArgs, [string]$marker) {
+    $min   = if ($env:UT_MIN_SPEED) { [int64]$env:UT_MIN_SPEED } else { 65536 }
+    $stall = if ($env:UT_STALL_TIME) { [int]$env:UT_STALL_TIME } else { 45 }
+    $psi = New-Object System.Diagnostics.ProcessStartInfo
+    $psi.UseShellExecute = $false; $psi.CreateNoWindow = $true
+    if ($min -le 0) { $psi.FileName = $curl; $psi.Arguments = "$curlArgs --retry 3 --retry-delay 2" }
+    else {
+      $prot  = "`"$curl`" $curlArgs --retry 6 --retry-delay 2 --speed-limit $min --speed-time $stall"
+      $plain = "`"$curl`" $curlArgs --retry 3 --retry-delay 2"
+      $psi.FileName = "cmd.exe"; $psi.Arguments = "/d /s /c `"$prot || (echo stall>`"$marker`" & $plain)`""
+    }
+    return [System.Diagnostics.Process]::Start($psi)
+  }
+  function Stall-Seen([string]$marker) { if (Test-Path -LiteralPath $marker) { Remove-Item -LiteralPath $marker -Force -ErrorAction SilentlyContinue; return $true }; return $false }
+  $StallMarker = Join-Path $InstallDir ".ut-stall"; Remove-Item -LiteralPath $StallMarker -Force -ErrorAction SilentlyContinue
   function Fetch-Blocks($blocks, $base, $grandTotal, $already) {
     $curl = (Get-Command curl.exe -ErrorAction SilentlyContinue).Source
     $queue = New-Object System.Collections.Queue
@@ -156,17 +176,13 @@ if ($need.Count -eq 0) {
         $b = $queue.Dequeue(); $out = Join-Path $Cache $b; $url = "$base/$StoreTag/$b"
         Remove-Item $out -Force -ErrorAction SilentlyContinue
         if ($curl) {
-          $psi = New-Object System.Diagnostics.ProcessStartInfo
-          $psi.FileName        = $curl
-          $psi.Arguments       = "-fL --retry 3 --retry-delay 2 -o `"$out`" `"$url`""
-          $psi.UseShellExecute = $false
-          $psi.CreateNoWindow  = $true
-          $active += [System.Diagnostics.Process]::Start($psi)
+          $active += Curl-Spawn $curl "-fL -o `"$out`" `"$url`"" $StallMarker
         } else {
           Invoke-WebRequest -Uri $url -OutFile $out -UseBasicParsing
         }
       }
       if ($active.Count -gt 0) { Start-Sleep -Milliseconds 200; $active = @($active | Where-Object { -not $_.HasExited }) }
+      if (Stall-Seen $StallMarker) { if ($script:Par -gt 1) { $script:Par = [int][Math]::Ceiling($script:Par / 2) }; Detail "slow/stalled connection - downloading $($script:Par) at a time" }
       $done = $already + ($grandTotal - $already - $queue.Count - $active.Count)
       Prog ([int](100 * $done / [Math]::Max($grandTotal,1))) ("$done / $grandTotal files")
     }
