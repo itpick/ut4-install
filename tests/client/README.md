@@ -79,20 +79,29 @@ overridden under `"thresholds"` in `baseline.json`.
 
 ## Windows without a GPU (QXL VM, `-Rhi warp`)
 
-Findings from the 5.8 client on the GPU-less build VM (Win11, 14 vCPU, 20 GB):
+Findings from runs w1-w11 of the 5.8 shipped client on the GPU-less build VM (Win11, 14 vCPU, 20 GB). The 5.8
+Windows runs were stopped after w11; start the 5.9 Windows run from these settings.
 
 * Plain D3D12/D3D11 fail ("D3D11-compatible GPU required"). **`-warp` works**: D3D12 WARP ("Microsoft Basic Render Driver",
-  FL 12_1, SM 6.7) is picked up, the engine initialises, the map loads and bots play.
+  FL 12_1, SM 6.7) is picked up, the engine initialises, the map loads, bots spawn (4 UTBot) and 3 good screenshots
+  are produced (w8: mean luma 104-154, std 56-72).
 * **`-d3d11 -warp` does not work**: "Failed to choose a D3D11 Adapter" (the D3D11 RHI ignores `-warp`).
 * The VM session has no interactive desktop, so swap-chain creation fails (`DXGI_ERROR_NOT_CURRENTLY_AVAILABLE`);
-  the runner therefore always adds `-RenderOffscreen`.
+  the runner always adds `-RenderOffscreen`. Launch detached (`Win32_Process.Create`), not from the ssh session.
 * WARP + the D3D12 residency manager dies with "Out of video memory" (`pSet->Open()` in D3D12Residency.h);
   the runner adds `-ini:Engine:[SystemSettings]:D3D12.ResidencyManagement=0`.
-* WARP is very slow and memory hungry (10-15 GB resident at full quality; the game thread then times out after 120 s
-  waiting on the render thread). `-Lite $true` (default for warp) renders at 640x360 with Lumen/Nanite/VSM/AA/DOF/bloom
-  off, a small texture pool and `g.TimeoutForBlockOnRenderFence=3600000`; plan on roughly 1-2 s/frame, so use
-  `-Secs 6` (about 10 minutes per map) and `-ShotCmd Shot`. This verifies the client boots, loads the map and renders
-  something sane, not performance.
+* WARP is very slow and memory hungry: 10-15 GB resident at full quality, and the game thread then times out after 120 s
+  waiting for the render thread. `-Lite $true` (default for warp) renders at 640x360 with Lumen/Nanite/VSM/AA/DOF/bloom
+  off, a 400 MB texture pool and `g.TimeoutForBlockOnRenderFence=3600000`.
+* Timing: roughly 1-6 s/frame. With `-Secs 6` (180 frames) the 3 shots arrive after about 6 minutes; afterwards the run
+  crawls, so on software renderers the runner sends a console `quit` 8 frames after the last shot and uses
+  `-benchmarkseconds=Secs+2`. Without that, runs only ended at the wall limit (2400 s in w8, 1500 s in w9) and were
+  scored as unclean exits. No CSV/frame times are written in this mode (fps on WARP is meaningless).
+  Use `-ShotCmd Shot` (backbuffer) and budget about 10 minutes per map.
+* One unexplained startup crash on DM-Outpost23 (w9, first launch after UT-Entry): `Assertion failed: (Index >= 0) &
+  (Index < ArrayNum) [Array.h:1339]`, index 32 into an array of size 11, right after the `PORTFIX: input applied on CDO`
+  log line. It did not recur in w1-w8 or w11, and the Linux 5.8.4 client never showed it in about 10 launches.
+  Not investigated further (no PDB for the shipped client).
 * The client dir is modified (Saved/ is written), so run against a copy. Outbound traffic is blocked by firewall rules
   named `ut4test-block-*`.
 
