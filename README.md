@@ -435,6 +435,25 @@ The game needs a master server for login and the server browser.
 
 **Play Offline** skips login entirely and works for single-player and bot matches.
 
+### Sign in once with `ut4-play` (optional)
+
+The installers also drop a small helper next to the game that logs in to the master server
+(default `https://ut4.pick.haus`), keeps the login in your OS keychain, and launches the game
+already signed in. Your password is hashed before sending and never stored.
+
+```bash
+~/UnrealTournament58/ut4-play                    # Linux / macOS
+~/UnrealTournament58/ut4-play -- open 1.2.3.4:7777   # join a server straight away
+~/UnrealTournament58/ut4-play --logout           # forget the saved login
+```
+
+```powershell
+powershell -ExecutionPolicy Bypass -File $env:USERPROFILE\UnrealTournament58\ut4-play.ps1   # Windows
+```
+
+Normal launching and the in-game login screen keep working. Options, keychain details and how
+the game is handed its login: [docs/PLAY.md](docs/PLAY.md).
+
 ---
 
 ## Joining a game
