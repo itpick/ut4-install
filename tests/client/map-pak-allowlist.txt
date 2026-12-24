@@ -1,3 +1,7 @@
 # Extended regexes (one per line) for check-map-paks.sh: log lines matching any of them are ignored.
 # Only add content that is KNOWN GONE (removed from the game on purpose), with a comment saying why.
 # Example: /Game/RestrictedAssets/Character/.*Skin_Team
+# The base pak ships /Engine/EngineMaterials/LineSetComponentMaterial without its editor-plugin dependency
+# /MeshModelingToolsetExp/Materials/GetDisplacementVectorForDepthBias (modeling-tools debug lines; never visible in game).
+# It is a base-pak cook issue, not a map-pak defect, and shows for maps that spawn a LineSetComponent (TitanPass, Pyre, Fort, MeltDown).
+/MeshModelingToolsetExp/Materials/GetDisplacementVectorForDepthBias
