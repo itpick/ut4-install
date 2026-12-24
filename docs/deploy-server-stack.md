@@ -1,6 +1,6 @@
 # Deploying the full UT4 server stack (master + game server + hub)
 
-A worked, end-to-end example of running the **entire** UT4 (Unreal Engine 5.9 port) backend yourself. The server builds available today are UE 5.8, and the image tags and examples below use them; 5.9 servers are not released yet and will not be compatible with 5.8 clients:
+A worked, end-to-end example of running the **entire** UT4 (Unreal Engine 5.9 port) backend yourself. The server builds available today are UE 5.8, and the image tags and examples below use them; a 5.9 server image (`server-5.9`, network version 59000000) is being prepared: it is the same image layout and entrypoint, only the tag and ports in your manifests change, and it is not compatible with 5.8 clients (nor a 5.8 server with 5.9 clients). To host both, run them side by side on different ports; see `server/docker/README.md`:
 the **master server** (accounts / login / server browser), an optional **XMPP**
 presence service, one or more **dedicated match servers**, and a **hub** (lobby that
 spawns match instances on demand).

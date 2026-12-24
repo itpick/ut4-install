@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# UT4 UE5.8 dedicated server launcher. Writes the OnlineSubsystemUT / MCP config
+# UT4 UE5.8 / UE5.9 dedicated server launcher. Writes the OnlineSubsystemUT / MCP config
 # the shim reads (so it registers with our master and advertises the public
 # playit ingress address), then execs the headless server.
 set -euo pipefail
