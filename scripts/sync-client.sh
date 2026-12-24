@@ -161,7 +161,9 @@ if [ "$NEED" -gt 0 ]; then
       echo "$b" >> "$TMP/fetched.txt"
       # download to <block>.dl and rename only on success: a killed run must not leave a
       # partial block under its real name (.part-* blocks are accepted if merely non-empty)
-      ( curl -fL --retry 3 --retry-delay 2 -o "$out.dl" "$base/$STORE_TAG/$b" >/dev/null 2>&1 && mv -f "$out.dl" "$out" ) &
+      # --speed-limit/--speed-time: GitHub sometimes serves a connection at ~25 KB/s while a fresh one runs at 30 MB/s; abort a crawling transfer
+      # (<64 KB/s for 45 s) and let --retry start a new connection instead of waiting hours.
+      ( curl -fL --retry 6 --retry-delay 2 --speed-limit 65536 --speed-time 45 -o "$out.dl" "$base/$STORE_TAG/$b" >/dev/null 2>&1 && mv -f "$out.dl" "$out" ) &
       pids="$pids $!"; RUNNING=$((RUNNING+1))
       while [ "$RUNNING" -ge "$PAR" ]; do sleep 0.2; reap_blocks; done
       prog $((BDONE*100/total)) "$BDONE / $total files"

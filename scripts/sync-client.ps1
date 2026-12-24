@@ -158,7 +158,7 @@ if ($need.Count -eq 0) {
         if ($curl) {
           $psi = New-Object System.Diagnostics.ProcessStartInfo
           $psi.FileName        = $curl
-          $psi.Arguments       = "-fL --retry 3 --retry-delay 2 -o `"$out`" `"$url`""
+          $psi.Arguments       = "-fL --retry 6 --retry-delay 2 --speed-limit 65536 --speed-time 45 -o `"$out`" `"$url`""   # restart crawling connections (see sync-client.sh)
           $psi.UseShellExecute = $false
           $psi.CreateNoWindow  = $true
           $active += [System.Diagnostics.Process]::Start($psi)
