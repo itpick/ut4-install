@@ -92,7 +92,7 @@ scripts/release59/publish-client-59.sh win64 G:/UE59/UnrealTournament/Saved/Stag
 
 The dry run prints the exact `UT_RELEASE_BASE=file://... bash docs/install.sh --line 5.9 --nightly` line to
 install it from the local tree (soft mode warns that it is unsigned). When it looks right, publish for real.
-This needs `~/.ghcr_token` (or `UT_GH_TOKEN`), `gh` logged in, and the signing key
+This needs `gh` logged in (the scripts use `gh auth token`; or set `UT_GH_TOKEN`; never write the token to a file), and the signing key
 (`~/.config/ut4-release-signing/`, or `UT4_RELEASE_SIGNING_KEY`):
 
 ```bash

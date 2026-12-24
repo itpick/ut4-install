@@ -20,7 +20,7 @@
 #   win64  no prefix (UnrealTournament.exe at the root)
 # Env: UT_PREFIX  override the manifest/archive path prefix     UT_EXCLUDE  extra file globs to leave out
 #      UT_DRY_OUT  dry-run output dir     UT_SKIP_BULK=1  skip the tar.zst parts (incremental only)
-#      UT_REPO (default ut4-hub/ut4-install)   UT_GH_TOKEN / ~/.ghcr_token   signing key: see docs/SIGNING.md
+#      UT_REPO (default ut4-hub/ut4-install)   UT_GH_TOKEN / gh auth token   signing key: see docs/SIGNING.md
 set -euo pipefail
 PUBLISH=0; [ "${1:-}" = "--publish" ] && { PUBLISH=1; shift; }
 PLAT="${1:?usage: publish-client-59.sh [--publish] <linux|mac|win64> <staged_dir> [channel]}"
