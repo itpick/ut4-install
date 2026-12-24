@@ -224,7 +224,7 @@ the 5.9 hub is deployed (below), and the landing page (`docs/index.html`) text i
 |---|---|---|
 | `docs/install.sh` (Linux) | 5.9 (flipped 2026-12-24) | `--line 5.8` / `UT_LINE=5.8` still installs 5.8 |
 | `docs/install.command` (macOS) | 5.9 for Apple Silicon (flipped 2026-12-24) | flips for Apple Silicon only: while `MAC59_ARM64_ONLY=1` an Intel Mac that did not pick a line gets 5.8 with a notice, and `--line 5.9` on Intel is refused; set it to 0 when the Universal build is out |
-| `docs/install.ps1` (Windows) | 5.8 | flip when `client-win64-59-stable` exists |
+| `docs/install.ps1` (Windows) | 5.9 (flipped 2026-12-24) | `-Line 5.8` / `UT_LINE=5.8` still installs 5.8 |
 
 To undo a flip, change the same one line back; people who already installed 5.9 keep it.
 
