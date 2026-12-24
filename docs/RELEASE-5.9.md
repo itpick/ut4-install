@@ -48,6 +48,19 @@ Each cook runs three passes: (1) cook+stage+pak the 7 base maps = the thin clien
 (2) cook all stock maps into `Saved/Cooked/<Platform>` (`-iterate`, keeps pass 1); (3) DM-Underland alone.
 The dedicated-server cook is a separate command (`cook-59-full.sh server`, see `server/docker/README.md`).
 
+**BSP collision workaround (every cook, every platform).** A Lightmass build in our 5.9 editor gives all BSP body setups of a level
+the same `BodySetupGuid` (`UBodySetup::InvalidatePhysicsData` + `UModelComponent` without `GetMeshId`), so once the level has >= 16384
+BSP vertices they all share one physics DDC key and the cooked map has no floor collision (players fall through). Every cook command
+in this runbook (`cook-59-full.sh`, `cook-mac.txt`, `cook-win64.txt`) therefore passes
+`-ini:Engine:[ConsoleVariables]:p.BodySetupSkipDDCThreshold=2000000000`, which builds body setups locally instead. Keep it on any
+ad-hoc cook of a relit map (DM-DeckTest is only shippable cooked this way). Remove it only on an engine with the BSP guid fix.
+
+**Cooking a modified map without touching the shared trees (Mac).** A scratch project directory with symlinked content is not enough:
+the cooker still reads `../../../UnrealTournament/Content/...` of the real project (a baked map cooked to the OLD lighting, 126,500,864-byte
+`_BuiltData.ubulk`, and the client showed 2638 unbuilt primitives). Make a scratch engine root instead: `cp -cR` (APFS clone, free) of `Engine/`, plus a
+project directory that is itself named `UnrealTournament` (clones of Binaries/Build/Config/Source, a Content dir of symlinks with the changed files as real
+copies), run `RunUAT.sh` from that root. Verify with the client console command `DumpUnbuiltLightInteractions` (0 lights / 0 primitives expected).
+
 ## 2. Per-map paks (the downloadable map set)
 
 ```bash

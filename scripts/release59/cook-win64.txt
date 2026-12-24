@@ -4,7 +4,7 @@ there: the Linux editor has no D3D shader formats / Windows target-platform modu
 shared-DDC options to whatever the 7-map Win cook used; omit -AdditionalCookerOptions for the local DDC).
 
 set P=G:\UE59\UnrealTournament\UnrealTournament.uproject
-set COMMON=-project=%P% -noP4 -platform=Win64 -clientconfig=Development -skipbuild -nocompileeditor -IgnoreCookErrors -utf8output -nocrashreports -ini:Engine:[CookSettings]:CookProcessCount=1
+set COMMON=-project=%P% -noP4 -platform=Win64 -clientconfig=Development -skipbuild -nocompileeditor -IgnoreCookErrors -utf8output -nocrashreports -ini:Engine:[CookSettings]:CookProcessCount=1 -ini:Engine:[ConsoleVariables]:p.BodySetupSkipDDCThreshold=2000000000
 
 :: pass 1: thin client (cook + stage + pak the 7 base maps)
 Engine\Build\BatchFiles\RunUAT.bat BuildCookRun %COMMON% -cook -stage -pak "-map=UT-Entry+DM-Outpost23+DM-Chill+DM-BioTower+CTF-Face+CTF-TitanPass+FR-Fort" > G:\UE59\cook-win64.log 2>&1
