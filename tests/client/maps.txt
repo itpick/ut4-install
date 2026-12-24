@@ -1,0 +1,8 @@
+# Map[:GameMode[:BotFill]]   -- mode "none" = just open the map (menu maps), no bots expected
+UT-Entry:none
+DM-Outpost23:DM
+DM-Chill:DM
+DM-BioTower:DM
+CTF-Face:CTF
+CTF-TitanPass:CTF
+FR-Fort:FlagRun
