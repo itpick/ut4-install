@@ -70,6 +70,7 @@ $warpArgs = "-warp -ini:Engine:[SystemSettings]:D3D12.ResidencyManagement=0 " + 
 $resX = 1280; $resY = 720
 if ($Rhi -ne "native" -and $Lite) { $resX = 640; $resY = 360 }
 $rhiArgs = switch ($Rhi) { "warp" { if ($Lite) { $warpArgs } else { "-warp -ini:Engine:[SystemSettings]:D3D12.ResidencyManagement=0" } } "d3d11warp" { "-d3d11 -warp" } default { "" } }
+$benchPad = if ($Rhi -eq "native") { 12 } else { 2 }   # software rendering: every extra frame costs seconds
 $offArg = if ($Offscreen) { "-RenderOffscreen" } else { "" }
 Write-Host "[ut4test] run=$RunId client=$ClientDir secs=$Secs rhi=$Rhi"
 
@@ -88,7 +89,7 @@ foreach ($ent in $entries) {
   $cmds = "r100:ViewNextPlayer,$($s1):$ShotCmd,$($s2-4):obj list class=UTBot,$($s2):$ShotCmd," +
           "$($s3-8):obj list class=UTCharacter,$($s3):$ShotCmd"
   $argStr = "`"$url`" -windowed -ResX=$resX -ResY=$resY -nosound -unattended -NOSPLASH -log -nocrashreports -NoCrashReportClient " +
-            "-benchmark -fps=$Fps -benchmarkseconds=$($Secs+12) -csvCaptureFrames=$frames `"-csvExecCmds=$cmds`" -ExecCmds=`"stat unit`" $rhiArgs $offArg $Extra"
+            "-benchmark -fps=$Fps -benchmarkseconds=$($Secs+$benchPad) -csvCaptureFrames=$frames `"-csvExecCmds=$cmds`" -ExecCmds=`"stat unit`" $rhiArgs $offArg $Extra"
   $sw = [Diagnostics.Stopwatch]::StartNew()
   $proc = Start-Process -FilePath $exe -ArgumentList $argStr -PassThru -WorkingDirectory (Split-Path $exe) `
           -RedirectStandardOutput (Join-Path $md "stdout.log") -RedirectStandardError (Join-Path $md "stderr.log")
