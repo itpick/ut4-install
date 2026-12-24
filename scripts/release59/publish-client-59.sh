@@ -34,13 +34,14 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"; SCRIPTS="$HERE/.."
 REPO="${UT_REPO:-ut4-hub/ut4-install}"
 PREFIX="${UT_PREFIX-}"
 if [ -z "${UT_PREFIX+x}" ]; then case "$PLAT" in linux) PREFIX=Linux ;; esac; fi
-if [ -z "${UT_EXCLUDE+x}" ]; then case "$PLAT" in linux) UT_EXCLUDE='*.debug *.sym' ;; *) UT_EXCLUDE='' ;; esac; fi
+if [ -z "${UT_EXCLUDE+x}" ]; then case "$PLAT" in linux) UT_EXCLUDE='*.debug *.sym basepak-*.txt' ;; *) UT_EXCLUDE='basepak-*.txt' ;; esac; fi   # basepak-<plat>.txt is a separate release asset, not game content
 export UT_EXCLUDE
 BUILD="59-$CH"; TAG="client-$PLAT-$BUILD"; STORE="client-$PLAT-store-59"
 # the layout check that catches the classic mistake (wrong prefix => installer finds no game)
 case "$PLAT" in
-  linux) want="UnrealTournament.sh" ;; mac) want="UnrealTournament.app" ;; win64) want="UnrealTournament.exe" ;;
+  linux) want="UnrealTournament.sh" ;; mac) want="UnrealTournament.app" ;; win64) want="UnrealTournament/Binaries/Win64/UnrealTournament.exe" ;;   # Windows 5.9 stage: Engine/ + UnrealTournament/ at the root, no top-level exe
 esac
+if [ "$PLAT" = win64 ] && [ ! -e "$STAGE/$want" ] && [ -e "$STAGE/UnrealTournament.exe" ]; then want="UnrealTournament.exe"; fi
 [ -e "$STAGE/$want" ] || { echo "X $STAGE/$want not found: is <staged_dir> the Saved/StagedBuilds/<Platform> directory itself?" >&2; exit 1; }
 echo "== $([ $PUBLISH = 1 ] && echo PUBLISH || echo DRY-RUN): $PLAT  stage=$STAGE  tag=$TAG  store=$STORE  prefix='${PREFIX}'  exclude='${UT_EXCLUDE}'"
 
