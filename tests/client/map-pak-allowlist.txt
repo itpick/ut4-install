@@ -1,0 +1,3 @@
+# Extended regexes (one per line) for check-map-paks.sh: log lines matching any of them are ignored.
+# Only add content that is KNOWN GONE (removed from the game on purpose), with a comment saying why.
+# Example: /Game/RestrictedAssets/Character/.*Skin_Team

@@ -82,6 +82,27 @@ stripping the platform-specific files; any other difference is a bug to understa
 published list as **stable**: changing the base set (different `[base]` maps, new engine content) means community map paks
 must be repacked. Repacking is cheap, but every pak builder has to re-run.
 
+### Map paks must be self-contained (closure)
+
+A per-map pak holds the map package **plus every package it needs that the platform's base pak does not ship**. The
+thin client's base pak only contains what the 7 base maps use; stock maps need more (ShellResources BSP materials, sky
+curves, ...), and without them the engine logs `a dependent package ... was not available` and BSP surfaces render as the
+default checker material (this shipped once in the first v2 paks). `build-all-paks-59.sh` therefore needs two inputs:
+
+* `scripts/release59/closure/<Map>-closure.txt`: the dependency closure per map (platform independent), made with
+  `scripts/release59/map_closure.py` run in the editor (`-run=pythonscript`, see its header; regenerate when stock content changes);
+* `basepak-<plat>.txt`: the platform's base pak list (see "Base-pak contract" above). `BASEPAK=<file>` overrides the default.
+
+Then **gate every pak** before publishing, with the thin client, offline:
+
+```bash
+tests/client/check-map-paks.sh -j 3 -o /mnt/nvme/ut4/mappak-check <staged thin client dir> <pak dir>     # Linux; exit != 0 on any FAIL
+```
+
+It mounts each pak alone (as the installer lays it out), loads the map with bots and fails on `dependent package ... was
+not available`, `Failed to load Outer`, `Can't Find URL`, a crash or a map that never loads. Known-gone content can be
+listed in `tests/client/map-pak-allowlist.txt` (regex per line, with a comment saying why).
+
 ## 3. Stage check (before publishing)
 
 The staged directory is `UnrealTournament/Saved/StagedBuilds/<Linux|Mac|Windows>`. Check:
