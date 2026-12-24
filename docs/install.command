@@ -365,8 +365,24 @@ EOF
   ok "Map set installed to $pakdir"
 }
 
+# Optional login helper (docs/PLAY.md): `ut4-play` signs in to the master server (token kept in the
+# macOS keychain) and launches the game already authenticated. Best effort - never fails the install.
+# It lives next to (not inside) the .app, so it doesn't affect the code signature.
+install_play() {
+  local base="${UT_PLAY_BASE:-https://ut4-hub.github.io/ut4-install}" f="$INSTALL_DIR/ut4-play"
+  if curl -fsSL "$base/ut4-play" -o "$f.new" 2>/dev/null && head -c2 "$f.new" | grep -q '#!'; then
+    mv -f "$f.new" "$f"; chmod +x "$f"
+    # double-clickable in Finder (opens Terminal for the login prompt)
+    printf '#!/bin/bash\nexec "$(dirname "$0")/ut4-play" "$@"\n' > "$INSTALL_DIR/UT4 Play.command"
+    chmod +x "$INSTALL_DIR/UT4 Play.command"; xattr -d com.apple.quarantine "$f" "$INSTALL_DIR/UT4 Play.command" 2>/dev/null || true
+  else
+    rm -f "$f.new"; warn "Couldn't fetch the optional ut4-play login helper - skipping (see docs/PLAY.md)."
+  fi
+}
+
 install_client
 install_maps   # add maps BEFORE signing so the signature seals them in
+install_play
 end_phase
 
 # Clear the download quarantine so Gatekeeper won't block it.
@@ -389,6 +405,9 @@ echo
 echo "${DIM}    LAN play needs Local Network access: approve the first-launch prompt, or${NC}"
 echo "${DIM}    System Settings -> Privacy & Security -> Local Network -> Unreal Tournament${NC}"
 echo
+[ -x "$INSTALL_DIR/ut4-play" ] && echo "    Signed in to the master server (login kept in your keychain): run
+    \"$INSTALL_DIR/ut4-play\"   or double-click \"UT4 Play\" in $INSTALL_DIR
+" 
 say "Launching ..."
 open "$INSTALL_DIR/$APP"
 echo

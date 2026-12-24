@@ -366,8 +366,26 @@ EOF
   ok "Map set installed to $pakdir"
 }
 
+# Optional login helper (docs/PLAY.md): a small `ut4-play` command that signs in to the master
+# server (token kept in the OS keychain) and launches the game already authenticated. Best
+# effort - a failure here never fails the install, and the normal launch above is unchanged.
+install_play() {
+  local base="${UT_PLAY_BASE:-https://ut4-hub.github.io/ut4-install}" f="$INSTALL_DIR/ut4-play"
+  if curl -fsSL "$base/ut4-play" -o "$f.new" 2>/dev/null && head -c2 "$f.new" | grep -q '#!'; then
+    mv -f "$f.new" "$f"; chmod +x "$f"
+    local apps="${XDG_DATA_HOME:-$HOME/.local/share}/applications"
+    if mkdir -p "$apps" 2>/dev/null; then
+      printf '[Desktop Entry]\nType=Application\nName=UT4 (signed in)\nComment=Log in to the UT4 master server and play\nExec="%s" --dir "%s"\nTerminal=true\nCategories=Game;\n' \
+        "$f" "$INSTALL_DIR" > "$apps/ut4-play.desktop" 2>/dev/null || true
+    fi
+  else
+    rm -f "$f.new"; warn "Couldn't fetch the optional ut4-play login helper - skipping (see docs/PLAY.md)."
+  fi
+}
+
 install_client
 install_maps
+install_play
 end_phase
 
 echo
@@ -376,6 +394,8 @@ echo
 say "To play:"
 echo "    cd \"$INSTALL_DIR/$RUN_DIR\" && $RUN_CMD"
 echo
+[ -x "$INSTALL_DIR/ut4-play" ] && echo "    Signed in to the master server (login kept in your keychain):
+    \"$INSTALL_DIR/ut4-play\"     ${DIM}(also in your app menu as \"UT4 (signed in)\")${NC}"
 echo "${DIM}    Black screen or a hang on startup? Try:  $RUN_CMD -onethread${NC}"
 echo "${DIM}    (some Mesa/RADV Vulkan combos deadlock without it)${NC}"
 echo
