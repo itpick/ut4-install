@@ -54,7 +54,9 @@ unset UT_MIRROR_BASE UT_NOW UT_LINE UT_CHANNEL INSTALL_DIR DOWNLOAD_BASE
 TRIM="$W/installer.sh"
 if [ "$PLAT" = mac ]; then sed '/^# Clear the download quarantine/,$d' "$INST" > "$TRIM"; else cp "$INST" "$TRIM"; fi
 awk -v k="ALLOWED_SIGNERS='$(cat "$W/allowed_signers")'" '/^ALLOWED_SIGNERS=/{print k; next} {print}' "$TRIM" > "$TRIM.2" && mv "$TRIM.2" "$TRIM"
-cp "$TRIM" "$W/installer.flipped.sh"; sed -i.b 's/^DEFAULT_LINE="5.8"/DEFAULT_LINE="5.9"/' "$W/installer.flipped.sh"
+DEF=$(sed -n 's/^DEFAULT_LINE="\(.*\)"/\1/p' "$TRIM"); OTHER=5.9; [ "$DEF" = 5.9 ] && OTHER=5.8
+echo "installer default line: $DEF"
+cp "$TRIM" "$W/installer.flipped.sh"; sed -i.b "s/^DEFAULT_LINE=\"$DEF\"/DEFAULT_LINE=\"$OTHER\"/" "$W/installer.flipped.sh"
 check "the flip is exactly one line (DEFAULT_LINE)" "[ \$(diff '$TRIM' '$W/installer.flipped.sh' | grep -c '^>') = 1 ]"
 
 H="$W/home"
@@ -65,6 +67,7 @@ I() {  # I <installer> <args...>   (HOME is the sandbox; nothing else is passed)
 fresh() { rm -rf "$H" "$W/xdg"; mkdir -p "$H"; }
 D58="$H/UnrealTournament58"; D59="$H/UnrealTournament59"
 
+if [ "$DEF" = 5.8 ]; then
 echo "== default (5.8) is unchanged"
 fresh; expect "default run installs 5.8 (stable)" 0 I "$TRIM"
 check "  ...into ~/UnrealTournament58"            "[ -f '$D58/$P58/hello.txt' ] && [ ! -e '$D59' ]"
@@ -72,6 +75,17 @@ check "  ...content is the 5.8 stable build"      "grep -q 'client UE5.8\$' '$D5
 check "  ...5.8 maps (v1)"                         "ls '$D58/$P58/UnrealTournament/Content/Paks/' | grep -q 'CTF-Test-v1'"
 check "  ...marker .ut-line = 5.8"                 "[ \"\$(cat '$D58/.ut-line')\" = 5.8 ]"
 check "  ...no 5.9 notice shown"                   "! grep -q 'NEW major version' '$W/last.log'"
+
+else
+echo "== default (5.9, flipped): plain run installs 5.9 stable"
+fresh; expect "plain run installs 5.9 (stable)" 0 I "$TRIM"
+check "  ...into ~/UnrealTournament59"            "[ -f '$D59/$P59/hello.txt' ] && [ ! -e '$D58' ]"
+check "  ...content is the 5.9 stable build"      "grep -q 'client UE5.9 stable\$' '$D59/$P59/hello.txt'"
+check "  ...5.9 maps (v2)"                         "ls '$D59/$P59/UnrealTournament/Content/Paks/' | grep -q 'CTF-Test-v2'"
+logged "NEW major version"
+fresh; expect "--line 5.8 still gives 5.8"       0 I "$TRIM" --line 5.8
+check "  ...5.8 stable build in ~/UnrealTournament58" "grep -q 'client UE5.8\$' '$D58/$P58/hello.txt'"
+fi
 
 echo "== --line 5.9 (nightly): fresh, separate, 5.9 maps"
 fresh; expect "--line 5.9 --nightly installs" 0 I "$TRIM" --line 5.9 --nightly
@@ -83,17 +97,17 @@ check "  ...marker .ut-line = 5.9"                 "[ \"\$(cat '$D59/.ut-line')\
 check "  ...signature verified for the 59 tags"    "grep -q 'Release index signature OK\\|Maps index signature OK' '$W/last.log'"
 
 echo "== an existing 5.8 install is left alone"
-fresh; I "$TRIM" >/dev/null 2>&1; before=$(find "$D58" -type f -print0 | xargs -0 shasum | LC_ALL=C sort | shasum)
+fresh; I "$TRIM" --line 5.8 >/dev/null 2>&1; before=$(find "$D58" -type f -print0 | xargs -0 shasum | LC_ALL=C sort | shasum)
 expect "5.9 run next to a 5.8 install"          0 I "$TRIM" --line 5.9 --nightly
 logged "untouched"
 check "  ...5.8 tree byte-identical afterwards"    "[ \"\$(find '$D58' -type f -print0 | xargs -0 shasum | LC_ALL=C sort | shasum)\" = \"$before\" ]"
 check "  ...5.9 installed beside it"               "[ -f '$D59/$P59/hello.txt' ]"
 
 echo "== line guard: never cross lines in one folder by accident"
-fresh; I "$TRIM" >/dev/null 2>&1; cp "$D58/.ut-line" "$W/l58"
+fresh; I "$TRIM" --line 5.8 >/dev/null 2>&1; cp "$D58/.ut-line" "$W/l58"
 expect "5.9 into the 5.8 folder (--dir) is refused" 1 I "$TRIM" --line 5.9 --nightly --dir "$D58"; logged "already holds a UE 5.8"
 check "  ...5.8 folder untouched (still 5.8)"    "[ \"\$(cat '$D58/.ut-line')\" = 5.8 ] && grep -q 'client UE5.8\$' '$D58/$P58/hello.txt'"
-fresh; I "$TRIM" >/dev/null 2>&1; rm "$D58/.ut-line"   # legacy 5.8 install made before the marker existed
+fresh; I "$TRIM" --line 5.8 >/dev/null 2>&1; rm "$D58/.ut-line"   # legacy 5.8 install made before the marker existed
 expect "legacy (marker-less) 5.8 folder is recognised and protected" 1 I "$TRIM" --line 5.9 --nightly --dir "$D58"
 fresh; I "$TRIM" --line 5.9 --nightly >/dev/null 2>&1
 expect "5.8 into a 5.9 folder is refused"        1 I "$TRIM" --line 5.8 --dir "$D59"; logged "already holds a UE 5.9"
@@ -105,13 +119,22 @@ echo "== env: UT_LINE=5.9 UT_CHANNEL=nightly"
 fresh; expect "UT_LINE env selects 5.9" 0 env UT_LINE=5.9 UT_CHANNEL=nightly bash -c "$(declare -f I); W='$W' H='$H' ROOT='$ROOT'; I '$TRIM'"
 check "  ...installed 5.9"                          "[ -f '$D59/$P59/hello.txt' ]"
 
+if [ "$DEF" = 5.8 ]; then
 echo "== the flip: DEFAULT_LINE=5.9 -> plain run gives 5.9 stable; 5.8 stays reachable"
-fresh; I "$W/installer.sh" >/dev/null 2>&1   # 5.8 first
+fresh; I "$W/installer.sh" --line 5.8 >/dev/null 2>&1   # 5.8 first
 expect "flipped installer, plain run"             0 I "$W/installer.flipped.sh"
 check "  ...5.9 stable build in ~/UnrealTournament59" "grep -q 'client UE5.9 stable\$' '$D59/$P59/hello.txt'"
 check "  ...old 5.8 install untouched"             "grep -q 'client UE5.8\$' '$D58/$P58/hello.txt'"
 expect "flipped installer, --line 5.8 still updates 5.8" 0 I "$W/installer.flipped.sh" --line 5.8
 check "  ...5.8 folder still 5.8"                   "[ \"\$(cat '$D58/.ut-line')\" = 5.8 ]"
+
+else
+echo "== un-flip: DEFAULT_LINE=5.8 -> plain run gives 5.8 stable; 5.9 stays reachable"
+fresh; expect "un-flipped installer, plain run" 0 I "$W/installer.flipped.sh"
+check "  ...5.8 stable build in ~/UnrealTournament58" "grep -q 'client UE5.8\$' '$D58/$P58/hello.txt'"
+expect "un-flipped installer, --line 5.9 still installs 5.9" 0 I "$W/installer.flipped.sh" --line 5.9
+check "  ...5.9 stable in ~/UnrealTournament59"       "grep -q 'client UE5.9 stable\$' '$D59/$P59/hello.txt'"
+fi
 
 echo "== slow link: stall protection falls back to a plain download (UT_MIN_SPEED)"
 PY="${PY:-$(command -v python3 || true)}"
