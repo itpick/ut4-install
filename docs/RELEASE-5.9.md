@@ -240,6 +240,19 @@ the 5.9 hub is deployed (below), and the landing page (`docs/index.html`) text i
 * **Base packages differ per platform.** Linux and macOS base paks hold different package sets (see the base-pak
   section): build map paks against the list of the platform they are for.
 
+## Known issues in 5.9.0
+
+* **12 stock materials fail to compile in the 5.9 cook** and render as the default material: MiddleTerrain (float3/float4
+  mismatch in MF_Mud / MatLayerBlend_Standard; visible in CTF-TitanPass terrain), M_TubaWater (HDR cubemap sampled with
+  the Color sampler type; DM-BioTower water), M_ShockRifle_Clean, M_Invis_Skin_Monster, M_86D_Robot_*, M_RobotMetal_TEMP(+_Team),
+  M_NecrisMale_Body_MASTER_ALT_RK (missing/NULL textures), M_FluidSmoke_Unlit (ParticleSubUV without a texture),
+  M_TaccomPost (SceneColor in a non-surface material). Fix planned for 5.9.1 as an idempotent editor-Python content fixer
+  applied before the release cook (it changes base-pak content, so it is a base pak republish on all three OSes).
+* **Rare startup SIGSEGV** in `FSlateTextureAtlas::CopyDataIntoSlot` (via `SUTStyle::Initialize`): 1 in ~73 logged runs, not
+  reproduced on rerun; likely a one-off memory fault under load. Not release blocking.
+* The base pak lacks one editor-plugin material that `LineSetComponentMaterial` references
+  (`/MeshModelingToolsetExp/Materials/GetDisplacementVectorForDepthBias`); harmless, allowlisted in the map-pak gate.
+
 ## Rollback
 
 * Bad nightly: re-run `publish-client-59.sh --publish` with the fixed build (manifest and parts are replaced,
