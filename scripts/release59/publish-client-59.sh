@@ -20,6 +20,8 @@
 #   win64  no prefix (UnrealTournament.exe at the root)
 # Env: UT_PREFIX  override the manifest/archive path prefix     UT_EXCLUDE  extra file globs to leave out
 #      UT_DRY_OUT  dry-run output dir     UT_SKIP_BULK=1  skip the tar.zst parts (incremental only)
+#      UT_SKIP_SIGN=1  publish without signing (key stays on the maintainer machine); sign afterwards there.
+#      Token: GH_TOKEN / UT_GH_TOKEN, else `gh auth token`.
 #      UT_REPO (default ut4-hub/ut4-install)   UT_GH_TOKEN / gh auth token   signing key: see docs/SIGNING.md
 set -euo pipefail
 PUBLISH=0; [ "${1:-}" = "--publish" ] && { PUBLISH=1; shift; }
@@ -66,7 +68,8 @@ if [ "${UT_SKIP_BULK:-0}" != 1 ]; then
     gh release view "$TAG" -R "$REPO" --json assets -q '.assets[].name' | grep -E '^ut4-client-.*\.tar\.zst(\.part-[a-z]{2})?$' | while read -r a; do
       gh release delete-asset "$TAG" "$a" -R "$REPO" --yes >/dev/null; done || true
     for f in "$OUT"/ut4-client-"$PLAT".tar.zst*; do echo "upload $(basename "$f")"; gh release upload "$TAG" "$f" -R "$REPO" --clobber >/dev/null; done
-    bash "$SCRIPTS/sign-release.sh" "$PLAT" "$BUILD"
+    if [ "${UT_SKIP_SIGN:-0}" = 1 ]; then echo "== UT_SKIP_SIGN=1: NOT signed here. Sign from the machine with the key: scripts/sign-release.sh $PLAT $BUILD && scripts/sign-release.sh $PLAT store-59"
+    else bash "$SCRIPTS/sign-release.sh" "$PLAT" "$BUILD"; fi
     echo "== PUBLISHED $TAG (parts + manifests + signed index). Test it, then: UT_LINE=5.9 scripts/promote-to-stable.sh $PLAT"
   fi
 fi
