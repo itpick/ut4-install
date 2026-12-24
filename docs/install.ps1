@@ -76,7 +76,9 @@ if ($env:UT_ALLOW_LINE_CHANGE -eq "1") { $AllowLineChange = $true }
 $TagInfix = ""
 switch -Regex ($Line) {
   '^(5\.8|58)$' { $Line = "5.8" }
-  '^(5\.9|59)$' { $Line = "5.9"; $TagInfix = "59-"; $MapsTag = "maps-win-v2" }   # client-win64-59-<channel>, maps-win-v2
+  '^(5\.9|59)$' { $Line = "5.9"; $TagInfix = "59-"; $MapsTag = "maps-win-v2"
+                  # 5.9 stages as <root>\Engine, <root>\UnrealTournament\...; the game is Binaries\Win64\UnrealTournament.exe (no top-level stub)
+                  $Exe = "UnrealTournament\Binaries\Win64\UnrealTournament.exe" }   # client-win64-59-<channel>, maps-win-v2
   default        { Write-Host "unknown game line '$Line' (use 5.8 or 5.9)"; exit 2 }
 }
 $InstallDirExplicit = [bool]$InstallDir

@@ -81,7 +81,8 @@ function Find-Game {
   foreach ($d in @($DirArg, $env:UT_DIR, $here, $d1, $d2)) {
     if (-not $d) { continue }
     foreach ($rel in 'UnrealTournament\Binaries\Win64\UnrealTournament-Win64-Shipping.exe',
-                     'WindowsNoEditor\UnrealTournament\Binaries\Win64\UnrealTournament-Win64-Shipping.exe') {
+                     'WindowsNoEditor\UnrealTournament\Binaries\Win64\UnrealTournament-Win64-Shipping.exe',
+                     'UnrealTournament\Binaries\Win64\UnrealTournament.exe') {   # UE 5.9 layout (docs/RELEASE-5.9.md)
       $p = Join-Path $d $rel
       if (Test-Path -LiteralPath $p) { return $p }
     }

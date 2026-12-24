@@ -160,6 +160,13 @@ agent's upload landed meanwhile, so the signed index (the checksum list) always 
 ut4-hub/ut4-install and the signing key on that machine (`~/.config/ut4-release-signing/`); on a build box without the key,
 copy the paks to the Mac and run it there.
 
+**Windows layout.** The 5.9 Windows stage root holds `Engine\`, `UnrealTournament\` and the `Manifest_*.txt` files; there is
+no top-level `UnrealTournament.exe` (5.8 had a launcher stub there). The game is
+`UnrealTournament\Binaries\Win64\UnrealTournament.exe`. For the 5.9 line `install.ps1` checks and prints that path, and
+`ut4-play.ps1` looks for it after the 5.8 `UnrealTournament-Win64-Shipping.exe` locations (5.8 behaviour unchanged).
+Publish with the stage dir itself (`StagedBuilds\Windows`, or the copy on the share) and no prefix; `UnrealTournament.pdb`
+and `basepak-*.txt` are left out automatically.
+
 Overrides: `UT_PREFIX` (manifest path prefix; Linux default `Linux`, since 5.9 stages as `Linux/` and the
 installer launches `Linux/UnrealTournament.sh`), `UT_EXCLUDE`, `UT_SKIP_BULK=1`, `UT_SPLIT`.
 
