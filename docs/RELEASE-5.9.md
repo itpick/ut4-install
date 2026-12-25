@@ -281,16 +281,18 @@ To undo a flip, change the same one line back; people who already installed 5.9 
   M_TaccomPost (SceneColor in a non-surface material). Fix planned for 5.9.1 as an idempotent editor-Python content fixer
   applied before the release cook (it changes base-pak content, so it is a base pak republish on all three OSes).
 * **DM-Deadfall intermittent crash** (1 in 4 runs): `Assertion failed: !bPostEvaluatingAnimation` (engine `#if DO_CHECK checkf`, `SkeletalMeshComponent.cpp:3195`, PostAnimEvaluation re-entered for a character mesh); issue ut4-hub/UnrealTournament#9. We ship Development builds, where the check is fatal.
-* **5.9.1 list:** (1) the material fixer above; (2) decide the shipped configuration: ship Shipping, or Development with the `.debug`/`.sym` symbols kept for crash triage; (3) the Deadfall re-entrancy; (4) the base pak's missing `/MeshModelingToolsetExp` material; (5) the UHD 630 client memory growth below (run-time pipeline creation in the Vulkan driver path; glibc settings tested, none help).
+* **5.9.1 list:** (1) the material fixer above; (2) decide the shipped configuration: ship Shipping, or Development with the `.debug`/`.sym` symbols kept for crash triage; (3) the Deadfall re-entrancy; (4) the base pak's missing `/MeshModelingToolsetExp` material; (5) the Intel-graphics client memory growth below (run-time pipeline creation in the Vulkan driver path; glibc settings tested, none help).
 * **Startup SIGSEGV** in `FSlateTextureAtlas::CopyDataIntoSlot` (via `SUTStyle::Initialize` -> `FSlateRHIResourceManager::LoadStyleResources`, a memcpy into the atlas buffer before any map loads): seen at least twice. Counts: 1 in 92 client runs visible in the node2 logs since 2026-12-24 (the 02:04 Korbin run, same as the first sighting at 1 in 73), plus the converter's re-check hit with the hotfix binary (its log is not on node2/node3). Passes on rerun, no oversized-brush warning. Treat the rate as unknown but around 1-2%; it is on the 5.9.1 list (build with symbols, `LogSlate Verbose`, check atlas size/stride for the failing brush).
-* **Client memory growth on Linux with older Intel UHD 630-class graphics (Mesa Vulkan), under investigation.** Not seen
-  on Iris Xe with the same build and Mesa version (one 5-minute run, flat at ~3-4 GB). In offscreen test clients on
+* **Client memory growth on Linux with Intel graphics (Mesa Vulkan), under investigation.** Severe on UHD 630 (runs
+  reach the test machine's memory limit). Milder on Iris Xe with the same build and Mesa version: in 12 bot
+  matches read so far, 10 stayed flat at 2.1-2.4 GB, one climbed to 4.6 GB and one to at least 6.5 GB, and neither
+  was killed. In offscreen test clients on
   Intel UHD 630 the process grows by several GB within 2-4 minutes of a session on any map, stock included (FR-Fort,
   spectator, no bots, no test flags: from ~3 GB to over 12 GB). The engine heap, tracked GPU memory and object counts stay
   flat; the growth is glibc-malloc and shared memory, starting when the PSO precache threads go idle; with
   `r.PSOPrecaching=0` an idle session stays flat (~2.6 GB) but a bot match still grows. Likely inside the Vulkan driver
   while pipelines are created at run time. Not yet reproduced or ruled out in a normal windowed client, or on other GPU
-  vendors, or on other Intel generations. glibc settings (`MALLOC_ARENA_MAX=1`, `MALLOC_TRIM_THRESHOLD_`) do not keep it flat (the memory is genuinely held); on the 5.9.1 list as an engine item. If you see the game's memory
+  vendors. glibc settings (`MALLOC_ARENA_MAX=1`, `MALLOC_TRIM_THRESHOLD_`) do not keep it flat (the memory is genuinely held); on the 5.9.1 list as an engine item. If you see the game's memory
   climb steadily during a match on Linux, please report your GPU and driver.
 * The base pak lacks one editor-plugin material that `LineSetComponentMaterial` references
   (`/MeshModelingToolsetExp/Materials/GetDisplacementVectorForDepthBias`); harmless, allowlisted in the map-pak gate.
