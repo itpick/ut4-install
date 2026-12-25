@@ -284,9 +284,9 @@ To undo a flip, change the same one line back; people who already installed 5.9 
 * **5.9.1 list:** (1) the material fixer above; (2) decide the shipped configuration: ship Shipping, or Development with the `.debug`/`.sym` symbols kept for crash triage; (3) the Deadfall re-entrancy; (4) the base pak's missing `/MeshModelingToolsetExp` material; (5) the Intel-graphics client memory growth below (run-time pipeline creation in the Vulkan driver path; glibc settings tested, none help).
 * **Startup SIGSEGV** in `FSlateTextureAtlas::CopyDataIntoSlot` (via `SUTStyle::Initialize` -> `FSlateRHIResourceManager::LoadStyleResources`, a memcpy into the atlas buffer before any map loads): seen at least twice. Counts: 1 in 92 client runs visible in the node2 logs since 2026-12-24 (the 02:04 Korbin run, same as the first sighting at 1 in 73), plus the converter's re-check hit with the hotfix binary (its log is not on node2/node3). Passes on rerun, no oversized-brush warning. Treat the rate as unknown but around 1-2%; it is on the 5.9.1 list (build with symbols, `LogSlate Verbose`, check atlas size/stride for the failing brush).
 * **Client memory growth on Linux with Intel graphics (Mesa Vulkan), under investigation.** Severe on UHD 630 (runs
-  reach the test machine's memory limit). Milder on Iris Xe with the same build and Mesa version: in 12 bot
-  matches read so far, 10 stayed flat at 2.1-2.4 GB, one climbed to 4.6 GB and one to at least 6.5 GB, and neither
-  was killed. In offscreen test clients on
+  reach the test machine's memory limit). Less frequent on Iris Xe with the same build and Mesa version: in 13
+  bot matches read so far, 10 stayed flat at 2.1-2.4 GB, two climbed (4.6 GB and at least 6.5 GB) and one was killed at
+  its 12 GB limit after 160 s (another client was sharing the GPU in that run). In offscreen test clients on
   Intel UHD 630 the process grows by several GB within 2-4 minutes of a session on any map, stock included (FR-Fort,
   spectator, no bots, no test flags: from ~3 GB to over 12 GB). The engine heap, tracked GPU memory and object counts stay
   flat; the growth is glibc-malloc and shared memory, starting when the PSO precache threads go idle; with
