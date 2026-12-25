@@ -281,6 +281,7 @@ fetch_part() {
 }
 
 install_client() {
+  local sync_failed=0
   # Prefer incremental content-addressed sync when the build publishes a manifest.
   # It downloads only files whose hash changed vs the installed manifest; a fresh
   # install pulls everything, an update pulls just the delta. Falls back to the full
@@ -290,14 +291,22 @@ install_client() {
     local sc="$INSTALL_DIR/.sync-client.sh"
     if curl -fsSL "$RAW_BASE/scripts/sync-client.sh" -o "$sc" 2>/dev/null; then
       start_key_watcher   # sync helper drives its own progress phases; reads the same $UT_STATEF
-      local src=0
-      UT_PAR="${UT_PAR:-6}" UT_MIRROR_BASE="$MIRROR_BASE" bash "$sc" "$PLAT" "$BUILD_TAG" "$INSTALL_DIR" || src=$?
+      # A failed sync drops the damaged blocks it found and keeps the good ones, so a second pass only fetches what is
+      # missing. 3 = signature failure: never retried.
+      local src=0 try
+      for try in 1 2; do
+        src=0
+        UT_PAR="${UT_PAR:-6}" UT_MIRROR_BASE="$MIRROR_BASE" bash "$sc" "$PLAT" "$BUILD_TAG" "$INSTALL_DIR" || src=$?
+        case "$src" in 0|3) break ;; esac
+        [ "$try" = 1 ] && warn "The download was incomplete or damaged - fetching the missing part again ..."
+      done
       if [ "$src" = 0 ]; then
         stop_key_watcher; end_phase; rm -f "$sc"; ok "Client up to date (incremental)."; return 0
       fi
       stop_key_watcher; end_phase
       # 3 = the signed release index did not check out. Never fall back to the archive path for that.
       [ "$src" = 3 ] && die "Release signature/hash verification failed - not installing. See docs/SIGNING.md."
+      sync_failed=1
       warn "Incremental sync failed - falling back to the full archive."
     else
       warn "Couldn't fetch the sync helper - falling back to the full archive."
@@ -305,7 +314,9 @@ install_client() {
     rm -f "$sc"
   fi
 
-  if [ -x "$INSTALL_DIR/$RUN_DIR/UnrealTournament.sh" ]; then
+  # Files of an unfinished sync are not an install: only a folder whose last sync completed (it then has an
+  # installed manifest) or a pre-manifest install may be kept as it is.
+  if [ "$sync_failed" = 0 ] && [ -x "$INSTALL_DIR/$RUN_DIR/UnrealTournament.sh" ]; then
     ok "Client already present at $INSTALL_DIR/$RUN_DIR"
     case "$(ask "Re-download and reinstall the client? [y/N] " "n")" in
       [yY]*) rm -rf "$INSTALL_DIR/$RUN_DIR" ;;

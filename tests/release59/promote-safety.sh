@@ -14,14 +14,15 @@ for t in python3 jq curl; do command -v $t >/dev/null || { echo "SKIP: $t missin
 cat > "$W/state.json" <<'EOF'
 {"releases": {
  "client-linux-59-nightly": {"id": 1, "assets": [
-   {"name": "manifest.json", "data": "NEW-manifest"}, {"name": "manifest.tsv", "data": "NEW-tsv"},
+   {"name": "manifest.json", "data": "NEW-manifest"}, {"name": "manifest.tsv", "data": "f.bin\taa\t5\taa.part-aa,aa.part-ab\t0\n"},
    {"name": "ut4-client-linux.tar.zst.part-aa", "data": "NEW-part-aa-content"}, {"name": "ut4-client-linux.tar.zst.part-ab", "data": "NEW-part-ab-content"},
    {"name": "release-index.json", "data": "nightly-index"}, {"name": "release-index.json.sig", "data": "nightly-sig"}]},
  "client-linux-59-stable": {"id": 2, "assets": [
    {"name": "manifest.json", "data": "OLD-manifest"}, {"name": "manifest.tsv", "data": "OLD-tsv"},
    {"name": "ut4-client-linux.tar.zst.part-aa", "data": "OLD-part-aa"}, {"name": "ut4-client-linux.tar.zst.part-ab", "data": "OLD-part-ab"},
    {"name": "ut4-client-linux.tar.zst.part-ac", "data": "OLD-stale-part"},
-   {"name": "release-index.json", "data": "OLD-index"}, {"name": "release-index.json.sig", "data": "OLD-sig"}]}
+   {"name": "release-index.json", "data": "OLD-index"}, {"name": "release-index.json.sig", "data": "OLD-sig"}]},
+ "client-linux-store-59": {"id": 3, "assets": [{"name": "aa.part-aa", "data": "123"}, {"name": "aa.part-ab", "data": "45"}]}
 }}
 EOF
 cat > "$W/sign-stub.sh" <<'EOF'
@@ -57,5 +58,26 @@ check "parts + manifests are the new content sizes" "[ \$(echo '$after' | jq '.\
 check "stale part-ac removed" "! echo '$after' | jq -e 'has(\"ut4-client-linux.tar.zst.part-ac\")' >/dev/null"
 check "index re-signed (index + sig present once)" "[ \$(echo '$after' | jq 'keys|map(select(startswith(\"release-index\")))|length') = 2 ]"
 check "no .promote-tmp left behind" "! echo '$after' | jq -e 'keys[]|select(endswith(\".promote-tmp\"))' >/dev/null"
+
+echo "-- a manifest that lists too few parts is refused"
+sed 's/aa.part-aa,aa.part-ab/aa.part-aa/' "$W/state.json" > "$W/s2" && mv "$W/s2" "$W/state.json"
+start ''
+before=$(dump | jq -S '."client-linux-59-stable"'); run; rc=$?; after=$(dump | jq -S '."client-linux-59-stable"')
+check "exit code is non-zero" "[ $rc != 0 ]"
+check "says why" "grep -q 'add up to 3 bytes, the file has 5' '$W/out'"
+check "stable unchanged" "[ '$before' = '$after' ]"
+
+B4=""; for b in bash /opt/homebrew/bin/bash /usr/local/bin/bash; do "$b" -c 'declare -A x' 2>/dev/null && { B4=$b; break; }; done
+if [ -n "$B4" ]; then
+  echo "-- publishing a file the store already has, cut at another size, lists all stored parts"
+  mkdir -p "$W/stage"; printf 'abcdefghij' > "$W/stage/big.pak"; sha=$(shasum -a 256 "$W/stage/big.pak" | cut -d' ' -f1)
+  jq -n --arg s "$sha" '{releases:{"client-linux-59-nightly":{id:1,assets:[]},"client-linux-store-59":{id:3,assets:[{name:($s+".part-aa"),data:"abcd"},{name:($s+".part-ab"),data:"efgh"},{name:($s+".part-ac"),data:"ij"}]}}}' > "$W/state.json"
+  start ''
+  cp -R "$ROOT/scripts" "$W/scripts"; cp "$W/sign-stub.sh" "$W/scripts/sign-release.sh"
+  FAKE="$FAKE" UT_SPLIT=8 UT_GH_TOKEN=x GH_TOKEN=x UT_API_URL="$FAKE/api" UT_UPLOADS_URL="$FAKE/up" "$B4" "$W/scripts/make-store-manifest.sh" "$W/stage" linux 59-nightly >"$W/out" 2>"$W/err"; rc=$?
+  check "publish works" "[ $rc = 0 ]"
+  murl=$(curl -s "$FAKE/api/releases/1/assets" | jq -r '.[]|select(.name=="manifest.tsv")|.url'); curl -s "$murl" > "$W/m.tsv"
+  check "all three parts are listed" "[ \"\$(cut -f4 '$W/m.tsv')\" = '$sha.part-aa,$sha.part-ab,$sha.part-ac' ]"
+else echo "(bash 4+ missing - publish test skipped)"; fi
 
 echo "passed=$PASS failed=$FAIL"; [ "$FAIL" = 0 ]

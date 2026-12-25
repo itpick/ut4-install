@@ -53,6 +53,23 @@ fi
 names=$(GH "$API/releases/$src_rid/assets?per_page=100" | jq -r '.[] | select((.name|test("\\.pdb$")|not) and (.name|test("^release-index\\.json(\\.sig)?$")|not)) | .name')
 [ -n "$names" ] || { echo "X source release has no assets"; exit 1; }
 
+# A manifest whose blocks are missing from the store, or don't add up to the file, breaks every fresh install: never promote it.
+if printf '%s\n' "$names" | grep -qx manifest.tsv; then
+  STORE_TAG="client-${PLAT}-store"; [ -n "$LINE_PFX" ] && STORE_TAG="$STORE_TAG-59"
+  store_rid=$(GH "$API/releases/tags/$STORE_TAG" | jq -r '.id // empty')
+  [ -n "$store_rid" ] || { echo "X block store $STORE_TAG not found - not promoting"; exit 1; }
+  : > "$WORK/store.tsv"; page=1
+  while :; do
+    rows=$(GH "$API/releases/$store_rid/assets?per_page=100&page=$page" | jq -r '.[]|.name+"\t"+(.size|tostring)') || { echo "X can't list $STORE_TAG - not promoting"; exit 1; }
+    [ -n "$rows" ] || break
+    printf '%s\n' "$rows" >> "$WORK/store.tsv"; page=$((page+1))
+  done
+  murl=$(GH "$API/releases/$src_rid/assets?per_page=100" | jq -r '.[]|select(.name=="manifest.tsv")|.url')
+  curl -fsSL -H "Authorization: token $TOKEN" -H "Accept: application/octet-stream" -o "$WORK/check.tsv" "$murl" || { echo "X can't read $SRC_TAG manifest.tsv - not promoting"; exit 1; }
+  bash "$(cd "$(dirname "$0")" && pwd)/check-store-blocks.sh" "$WORK/check.tsv" "$WORK/store.tsv" || { echo "X $SRC_TAG does not match $STORE_TAG - not promoting"; exit 1; }
+  rm -f "$WORK/check.tsv" "$WORK/store.tsv"
+fi
+
 # Phase A: fetch every asset and upload it next to the live one under "<name>.promote-tmp", verified by
 # size/digest. Nothing live (assets, signed index) is touched, so any failure here leaves stable exactly
 # as it was. Phase B (only if all of A succeeded) swaps the new assets in and re-signs at once.

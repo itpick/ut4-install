@@ -34,8 +34,8 @@ STORE_SUF=store; case "$BUILD" in 59-*) STORE_SUF=store-59 ;; esac
 STORE_TAG="client-${PLAT}-${STORE_SUF}"
 BUILD_TAG="client-${PLAT}-${BUILD}"
 SPLIT=${UT_SPLIT:-1992294400}   # 1900 MiB, < GitHub's 2 GB asset cap (override for tests)
-API="https://api.github.com/repos/$REPO"
-UP="https://uploads.github.com/repos/$REPO"
+API="${UT_API_URL:-https://api.github.com/repos/$REPO}"
+UP="${UT_UPLOADS_URL:-https://uploads.github.com/repos/$REPO}"
 TMP=$(mktemp -d); trap 'rm -rf "$TMP"' EXIT
 OUT="${UT_DRY_OUT:-./dryrun-${PLAT}-${BUILD}}"
 if [ "$DRY" = 1 ]; then OUT="$(mkdir -p "$OUT" && cd "$OUT" && pwd)"; mkdir -p "$OUT/$STORE_TAG" "$OUT/$BUILD_TAG"; fi
@@ -68,7 +68,7 @@ list_asset_names() {  # <release_id>
     resp=$(GH "$API/releases/$rid/assets?per_page=100&page=$page")
     printf '%s' "$resp" | jq -e 'type=="array"' >/dev/null 2>&1 \
       || { echo "X listing assets failed (page $page): $(printf '%s' "$resp" | head -c 200)" >&2; return 1; }
-    names=$(printf '%s' "$resp" | jq -r '.[].name')
+    names=$(printf '%s' "$resp" | jq -r '.[]|.name+"\t"+(.size|tostring)')   # name \t size
     [ -z "$names" ] && break
     printf '%s\n' "$names"
     page=$((page+1))
@@ -115,7 +115,7 @@ say "store release $STORE_TAG id=$STORE_ID"
 # Set of blocks already in the store (skip re-upload = incremental).
 declare -A HAVE; nhave=0
 list_asset_names "$STORE_ID" > "$TMP/have.txt" || exit 1
-while IFS= read -r n; do [ -n "$n" ] && { HAVE["$n"]=1; nhave=$((nhave+1)); }; done < "$TMP/have.txt"
+while IFS=$'\t' read -r n z; do [ -n "$n" ] && { HAVE["$n"]="$z"; nhave=$((nhave+1)); }; done < "$TMP/have.txt"   # name -> size
 say "store already holds $nhave blocks"
 
 MANIFEST="$TMP/manifest.json"
@@ -137,14 +137,19 @@ while IFS= read -r f; do
     # split into <sha>.part-aa ...; upload the missing ones.
     pref="$TMP/blk."
     rm -f "${pref}"*
-    split -b "$SPLIT" -a 2 "$f" "$pref"
+    # Part names don't say how big the parts are. If the store already has this file, cut it the way it was cut then
+    # (the size of its first part), or the names computed here would not cover the stored parts (2026-12-25: a store
+    # cut at 1 GB, republished with the 1.9 GB default, gave manifests that list 3 of 5 parts).
+    psplit="${HAVE[${sha}.part-aa]:-$SPLIT}"; [ "$psplit" -gt 0 ] 2>/dev/null || psplit="$SPLIT"
+    split -b "$psplit" -a 2 "$f" "$pref"
     for part in "${pref}"*; do
       # split -a 2 names blocks <pref>aa, <pref>ab, ...  -> suffix is the tail
       suf="part-${part#$pref}"    # e.g. part-aa
       bname="${sha}.${suf}"
       blocks+=("$bname")
-      if [ -n "${HAVE[$bname]:-}" ]; then SKIP=$((SKIP+1)); else
-        if upload_asset "$STORE_ID" "$bname" "$part"; then HAVE[$bname]=1; NEW=$((NEW+1)); say "  + $rel [$bname]"
+      if [ "${HAVE[$bname]:-}" = "$(fsize "$part")" ]; then SKIP=$((SKIP+1)); else
+        if [ -n "${HAVE[$bname]:-}" ]; then echo "X store part $bname has the wrong size (${HAVE[$bname]}): delete it and publish again"; exit 1; fi
+        if upload_asset "$STORE_ID" "$bname" "$part"; then HAVE[$bname]=$(fsize "$part"); NEW=$((NEW+1)); say "  + $rel [$bname]"
         else echo "X upload failed: $bname"; exit 1; fi
       fi
     done
@@ -153,7 +158,7 @@ while IFS= read -r f; do
     bname="$sha"
     blocks+=("$bname")
     if [ -n "${HAVE[$bname]:-}" ]; then SKIP=$((SKIP+1)); else
-      if upload_asset "$STORE_ID" "$bname" "$f"; then HAVE[$bname]=1; NEW=$((NEW+1)); say "  + $rel [$bname]"
+      if upload_asset "$STORE_ID" "$bname" "$f"; then HAVE[$bname]="$size"; NEW=$((NEW+1)); say "  + $rel [$bname]"
       else echo "X upload failed: $bname"; exit 1; fi
     fi
   fi
@@ -178,6 +183,10 @@ jq -s --arg plat "$PLAT" --arg build "$BUILD" --arg store "$STORE_TAG" \
 cp -f "$TMP/files.tsv" "$TMP/manifest.tsv"
 MSIZE=$(fsize "$MANIFEST")
 say "manifest.json = $MSIZE bytes; manifest.tsv = $(wc -l < "$TMP/manifest.tsv" | tr -d ' ') files"
+
+# Every listed block must be in the store, and a file's blocks must add up to its size.
+for n in "${!HAVE[@]}"; do printf '%s\t%s\n' "$n" "${HAVE[$n]}"; done > "$TMP/store.tsv"
+bash "$(cd "$(dirname "$0")" && pwd)/check-store-blocks.sh" "$TMP/manifest.tsv" "$TMP/store.tsv" || { echo "X manifest does not match the store - nothing published"; exit 1; }
 
 # Publish both manifests to the per-build release (replace if present).
 BUILD_ID=$(ensure_release "$BUILD_TAG"); [ -n "$BUILD_ID" ] || { echo "X could not ensure build release"; exit 1; }

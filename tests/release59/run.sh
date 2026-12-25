@@ -39,9 +39,19 @@ for n in 1 2; do
   cp "$W/slow$n.bin" "$R/client-$PLAT-store-59/$sha"
   printf 'SlowTest/slow%s.bin\t%s\t400000\t%s\t0\n' "$n" "$sha" "$sha" >> "$R/client-$PLAT-59-slow/manifest.tsv"
 done
+# damaged-download fixtures: the program file first, then a "pak" stored as two .part blocks (which can't be verified by
+# name). 59-split is fine in the store; in 59-broken the store itself holds a damaged part, so it can never install.
+if [ "$PLAT" = mac ]; then RUNF="$P59/MacOS/UnrealTournament"; else RUNF="$P59/UnrealTournament.sh"; fi
+for t in split broken; do
+  d="$R/client-$PLAT-59-$t"; mkdir -p "$d"; printf '#!/bin/sh\n: %s\n' "$t" > "$W/run.$t"; r=$(shasum -a 256 "$W/run.$t" | cut -d' ' -f1); cp "$W/run.$t" "$R/client-$PLAT-store-59/$r"
+  head -c 5000 /dev/urandom > "$W/$t.a"; head -c 3000 /dev/urandom > "$W/$t.b"; p=$(cat "$W/$t.a" "$W/$t.b" | shasum -a 256 | cut -d' ' -f1); eval "SHA_$t=$p"
+  cp "$W/$t.a" "$R/client-$PLAT-store-59/$p.part-aa"; cp "$W/$t.b" "$R/client-$PLAT-store-59/$p.part-ab"
+  [ "$t" = broken ] && head -c 100 "$W/$t.a" > "$R/client-$PLAT-store-59/$p.part-aa"
+  printf '%s\t%s\t%s\t%s\t1\n%s/UnrealTournament/Content/Paks/base-Test.pak\t%s\t8000\t%s.part-aa,%s.part-ab\t0\n' "$RUNF" "$r" "$(wc -c < "$W/run.$t" | tr -d ' ')" "$r" "$P59" "$p" "$p" "$p" > "$d/manifest.tsv"
+done
 for v in v1 v2; do d="$R/maps-$PLAT-$v"; mkdir -p "$d"; echo "map-$v" > "$d/CTF-Test-$v.pak"
   jq -n --arg u "file://$d/CTF-Test-$v.pak" --arg n "CTF-Test-$v.pak" --argjson z "$(wc -c < "$d/CTF-Test-$v.pak" | tr -d ' ')" '{assets:[{name:$n,size:$z,browser_download_url:$u}]}' > "$W/api/releases/tags/maps-$PLAT-$v"; done
-for c in stable nightly store 59-nightly 59-stable 59-slow store-59 maps maps59; do
+for c in stable nightly store 59-nightly 59-stable 59-slow 59-split 59-broken store-59 maps maps59; do
   d="$R/client-$PLAT-$c"; case "$c" in stable|nightly|store|59-*|store-59) ;; maps) d="$R/maps-$PLAT-v1" ;; maps59) d="$R/maps-$PLAT-v2" ;; esac
   sign "$d" "$PLAT" "$c" >/dev/null 2>"$W/sign.err" || { echo "sign $c failed"; cat "$W/sign.err"; exit 2; }
 done
@@ -218,6 +228,14 @@ PYEOF
   PLAYCASE "$D58" > "$W/last.log" 2>&1; if grep -q "AUTH_TYPE=exchangecode" "$W/last.log"; then bad "5.8 install keeps seed auth" "got exchange"; else ok "5.8 install keeps seed auth (default unchanged)"; fi
   kill "$MPID" 2>/dev/null; wait "$MPID" 2>/dev/null
 else echo "(python3 missing - ut4-play auth test skipped)"; fi
+
+echo
+echo "-- damaged downloads: heal, or fail loudly; never report a partial install as installed"
+fresh; mkdir -p "$D59/.blockcache"; echo damaged > "$D59/.blockcache/$SHA_split.part-aa"
+expect "a damaged cached part is fetched again and the install completes" 0 env UT_CHANNEL=split bash -c "$(declare -f I); W='$W' H='$H' ROOT='$ROOT'; I '$TRIM' --line 5.9 --no-maps"
+check "  ...the assembled file is correct" "[ \"\$(shasum -a 256 '$D59/$P59/UnrealTournament/Content/Paks/base-Test.pak' | cut -d' ' -f1)\" = '$SHA_split' ]"
+fresh; expect "a part that stays damaged fails the install" 1 env UT_CHANNEL=broken bash -c "$(declare -f I); W='$W' H='$H' ROOT='$ROOT'; I '$TRIM' --line 5.9 --no-maps"
+check "  ...and never says it is installed" "! grep -qE 'already present|Installed to' '$W/last.log'"
 
 echo
 echo "-- promote-to-stable safety (tests/release59/promote-safety.sh)"
