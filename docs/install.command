@@ -84,7 +84,7 @@ while [ $# -gt 0 ]; do
     --5.9|--59) LINE="5.9"; LINE_EXPLICIT=1 ;;
     --5.8|--58) LINE="5.8"; LINE_EXPLICIT=1 ;;
     --allow-line-change) ALLOW_LINE_CHANGE=1 ;;
-    -h|--help) echo "usage: install.command [--no-maps] [--nightly|--stable|--channel <name>] [--line 5.8|5.9] [--details] [--dir <path>]"; echo "  env: UT_MIN_SPEED=<bytes/s> abort+retry downloads slower than this for 45 s (default 65536; 0 = off), UT_LINE=5.8|5.9"; exit 0 ;;
+    -h|--help) echo "usage: install.command [--no-maps] [--nightly|--stable|--channel <name>] [--line 5.8|5.9] [--details] [--dir <path>]"; echo "  env: UT_MIN_SPEED=<bytes/s> abort+retry downloads slower than this for 45 s (default 65536; 0 = off), UT_LINE=5.8|5.9, UT_NO_LAUNCH=1 (do not launch the game at the end)"; exit 0 ;;
     *) echo "unknown option: $1" >&2; exit 2 ;;
   esac
   shift
@@ -149,7 +149,7 @@ start_key_watcher(){ { : </dev/tty; } 2>/dev/null || return 0; [ -n "$UT_WATCHER
     done ) & UT_WATCHER=$!; }
 # '|| true': with no controlling terminal the watcher has already exited, kill fails, and as
 # the last command of an && list that tripped set -e and silently ended the installer.
-stop_key_watcher(){ [ -n "$UT_WATCHER" ] && kill "$UT_WATCHER" 2>/dev/null || true; UT_WATCHER=""; }
+stop_key_watcher(){ [ -n "$UT_WATCHER" ] && { kill "$UT_WATCHER"; wait "$UT_WATCHER"; } 2>/dev/null || true; UT_WATCHER=""; }   # wait: no "Terminated" job notice
 trap 'stop_key_watcher' EXIT
 ask()  { local p="$1" d="$2" a=""; if { : </dev/tty; } 2>/dev/null; then printf '%s' "$p" >/dev/tty; IFS= read -r a </dev/tty || a=""; fi; printf '%s' "${a:-$d}"; }
 md5of(){ if command -v md5 >/dev/null; then md5 -q "$1"; else md5sum "$1" | awk '{print $1}'; fi; }
@@ -336,7 +336,7 @@ install_client() {
   if [ "$SIG_LIB" = 1 ]; then
     ut_verify_index "$BUILD_TAG" "$INSTALL_DIR/.ut-seq" || rc=$?
     [ "$rc" = 1 ] && die "Release signature verification failed - not installing. See docs/SIGNING.md."
-    [ "$rc" = 0 ] && { SIGNED=1; detail "Release index signature OK (sequence $UT_IDX_SEQ)"; }
+    [ "$rc" = 0 ] && { SIGNED=1; ok " release index signature verified (sequence $UT_IDX_SEQ)"; }
   fi
   for attempt in 1 2; do
     phase "Downloading UT4"; detail "Locating client parts ..."
@@ -552,6 +552,7 @@ echo
 [ -x "$INSTALL_DIR/ut4-play" ] && echo "    Signed in to the master server (login kept in your keychain): run
     \"$INSTALL_DIR/ut4-play\"   or double-click \"UT4 Play\" in $INSTALL_DIR
 " 
+if [ "${UT_NO_LAUNCH:-0}" = 1 ]; then exit 0; fi   # automation / "Install UT4.app" tests: do not launch or prompt
 say "Launching ..."
 open "$INSTALL_DIR/$APP"
 echo

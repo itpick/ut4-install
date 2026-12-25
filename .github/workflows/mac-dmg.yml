@@ -1,0 +1,78 @@
+name: macOS installer (.dmg)
+
+# Builds UT4-Hub-Installer.dmg ("Install UT4.app", an AppleScript wrapper around docs/install.command, plus a
+# README) and publishes it to the stable release tag `installer-mac`:
+#   https://github.com/ut4-hub/ut4-install/releases/download/installer-mac/UT4-Hub-Installer.dmg
+# plus a .sha256 file. The app fetches the latest install.command from the site at run time and only bundles
+# a copy as a fallback, so rebuilds are only needed when the wrapper or that fallback changes.
+# There is no Apple Developer ID: the app is signed ad-hoc and not notarized (users approve it once via
+# Privacy & Security > Open Anyway). Like installer-win, this release is not covered by the signed
+# release-index scheme (docs/SIGNING.md); the published sha256 is the integrity check, and the app runs
+# install.command, which verifies everything it downloads against the signed indexes.
+on:
+  push:
+    branches: [main]
+    paths:
+      - installer/mac/**
+      - docs/install.command
+      - .github/workflows/mac-dmg.yml
+  pull_request:   # build + smoke test only; publishing is main-only
+    paths:
+      - installer/mac/**
+      - docs/install.command
+      - .github/workflows/mac-dmg.yml
+  workflow_dispatch:
+
+permissions:
+  contents: write   # create/update the installer-mac release
+
+concurrency:
+  group: mac-dmg
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: macos-latest   # arm64 (Apple Silicon)
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      TAG: installer-mac
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0   # the app version is 1.0.<commit count>
+      - name: Build
+        run: |
+          set -euo pipefail
+          installer/mac/build-dmg.sh "$PWD/out"
+      - name: Smoke test
+        run: |
+          set -euo pipefail
+          mnt=$(mktemp -d)
+          hdiutil attach -nobrowse -readonly -mountpoint "$mnt" out/UT4-Hub-Installer.dmg
+          app="$mnt/Install UT4.app"
+          test -f "$mnt/README.txt"
+          codesign --verify --deep --strict "$app"
+          codesign -dv "$app" 2>&1 | grep -q 'Signature=adhoc'
+          res="$app/Contents/Resources"
+          cmp "$res/install-bundled.command" docs/install.command
+          test "$(uname -m)" = arm64
+          "$res/launcher.sh" --check                                   # arm64 runner: OK
+          rc=0; UT4_INSTALLER_ARCH=x86_64 "$res/launcher.sh" --check || rc=$?
+          test "$rc" = 3                                               # Intel: refused
+          hdiutil detach "$mnt"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: UT4-Hub-Installer-mac
+          path: out/*
+      - name: Publish to release ${{ env.TAG }}
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        run: |
+          set -euo pipefail
+          sha=$(cut -d' ' -f1 out/UT4-Hub-Installer.dmg.sha256)
+          notes="macOS installer for UT4 on UE 5.9 (Apple Silicon). Open the .dmg and run Install UT4; it wraps install.command. Not notarized (ad-hoc signed): on first open use System Settings > Privacy & Security > Open Anyway (macOS 15+) or right-click > Open (older). SHA-256: $sha (commit ${GITHUB_SHA::8}). Install page: https://ut4-hub.github.io/ut4-install/"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release edit "$TAG" --notes "$notes" --latest=false
+          else
+            gh release create "$TAG" --title "macOS installer (.dmg)" --notes "$notes" --latest=false --target "$GITHUB_SHA"
+          fi
+          gh release upload "$TAG" out/UT4-Hub-Installer.dmg out/UT4-Hub-Installer.dmg.sha256 --clobber
