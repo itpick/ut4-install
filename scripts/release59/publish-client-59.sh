@@ -51,27 +51,43 @@ if [ "$PUBLISH" = 1 ]; then
     gh release view "$t" -R "$REPO" >/dev/null 2>&1 || gh release create "$t" -R "$REPO" --prerelease --latest=false \
       --title "$t" --notes "UE 5.9 client ($PLAT). Managed by scripts/release59/publish-client-59.sh; see docs/RELEASE-5.9.md." >/dev/null
   done
-  bash "$SCRIPTS/make-store-manifest.sh" "$STAGE" "$PLAT" "$BUILD" "$PREFIX"      # also signs $TAG and $STORE
   OUT="$(mktemp -d)"; trap 'rm -rf "$OUT"' EXIT
+  if [ "${UT_SKIP_BULK:-0}" != 1 ]; then
+    # Bulk parts first, while the live release (parts + signed index) is untouched: upload every part under a
+    # temporary name and verify it. Only if all landed are they swapped in (index dropped right before, re-signed
+    # right after by make-store-manifest below). Any failure exits non-zero with the release exactly as it was.
+    bash "$HERE/package-client.sh" "$STAGE" "$PLAT" "$OUT" "$PREFIX"
+    . "$SCRIPTS/lib-release-swap.sh"
+    TOKEN="${UT_GH_TOKEN:-${GH_TOKEN:-$(gh auth token)}}"
+    rs_init "https://api.github.com/repos/$REPO" "https://uploads.github.com/repos/$REPO" "$TOKEN"
+    RID=$(gh api "repos/$REPO/releases/tags/$TAG" -q .id)
+    rs_clean_tmp "$RID"; parts=()
+    for f in "$OUT"/ut4-client-"$PLAT".tar.zst*; do
+      echo "upload $(basename "$f")"; rs_upload_tmp "$RID" "$(basename "$f")" "$f" || FAILED=1; parts+=("$(basename "$f")")
+    done
+    if [ "${FAILED:-0}" = 1 ]; then
+      rs_clean_tmp "$RID"
+      echo "ERROR publish FAILED, $TAG left unchanged (old parts and signed index intact). Failures:" >&2; rs_errors >&2; exit 1
+    fi
+    rs_drop_index "$RID"
+    # parts left over from an older, bigger build would corrupt the join: remove old parts not in the new set
+    gh release view "$TAG" -R "$REPO" --json assets -q '.assets[].name' | grep -E '^ut4-client-.*\.tar\.zst(\.part-[a-z]{2})?$' | while read -r a; do
+      keep=0; for n in "${parts[@]}"; do [ "$n" = "$a" ] && keep=1; done; [ "$keep" = 1 ] || gh release delete-asset "$TAG" "$a" -R "$REPO" --yes >/dev/null; done || true
+    for n in "${parts[@]}"; do rs_swap "$RID" "$n" || { echo "ERROR publish: swap failed; fix then re-run. Failures:" >&2; rs_errors >&2; exit 1; }; done
+  fi
+  bash "$SCRIPTS/make-store-manifest.sh" "$STAGE" "$PLAT" "$BUILD" "$PREFIX"      # manifests, then signs $TAG and $STORE
 else
   OUT="${UT_DRY_OUT:-$PWD/dryrun-59-$PLAT}"; mkdir -p "$OUT"
   UT_DRY_RUN=1 UT_DRY_OUT="$OUT" bash "$SCRIPTS/make-store-manifest.sh" "$STAGE" "$PLAT" "$BUILD" "$PREFIX"
   OUT="$OUT/$TAG"
 fi
 
-if [ "${UT_SKIP_BULK:-0}" != 1 ]; then
+if [ "$PUBLISH" != 1 ] && [ "${UT_SKIP_BULK:-0}" != 1 ]; then
   bash "$HERE/package-client.sh" "$STAGE" "$PLAT" "$OUT" "$PREFIX"
-  if [ "$PUBLISH" = 1 ]; then
-    # drop the index first (an index must always match the assets), upload parts, re-sign below
-    gh release delete-asset "$TAG" release-index.json -R "$REPO" --yes >/dev/null 2>&1 || true
-    gh release delete-asset "$TAG" release-index.json.sig -R "$REPO" --yes >/dev/null 2>&1 || true
-    # parts left over from an older, bigger build would corrupt the join: remove every old part first
-    gh release view "$TAG" -R "$REPO" --json assets -q '.assets[].name' | grep -E '^ut4-client-.*\.tar\.zst(\.part-[a-z]{2})?$' | while read -r a; do
-      gh release delete-asset "$TAG" "$a" -R "$REPO" --yes >/dev/null; done || true
-    for f in "$OUT"/ut4-client-"$PLAT".tar.zst*; do echo "upload $(basename "$f")"; gh release upload "$TAG" "$f" -R "$REPO" --clobber >/dev/null; done
-    if [ "${UT_SKIP_SIGN:-0}" = 1 ]; then echo "== UT_SKIP_SIGN=1: NOT signed here. Sign from the machine with the key: scripts/sign-release.sh $PLAT $BUILD && scripts/sign-release.sh $PLAT store-59"
-    else bash "$SCRIPTS/sign-release.sh" "$PLAT" "$BUILD"; fi
-    echo "== PUBLISHED $TAG (parts + manifests + signed index). Test it, then: UT_LINE=5.9 scripts/promote-to-stable.sh $PLAT"
-  fi
+fi
+if [ "$PUBLISH" = 1 ]; then
+  if [ "${UT_SKIP_SIGN:-0}" = 1 ]; then echo "== UT_SKIP_SIGN=1: NOT signed here. Sign from the machine with the key: scripts/sign-release.sh $PLAT $BUILD && scripts/sign-release.sh $PLAT store-59"
+  elif [ "${UT_SKIP_BULK:-0}" = 1 ]; then bash "$SCRIPTS/sign-release.sh" "$PLAT" "$BUILD"; fi
+  echo "== PUBLISHED $TAG (parts + manifests + signed index). Test it, then: UT_LINE=5.9 scripts/promote-to-stable.sh $PLAT"
 fi
 [ "$PUBLISH" = 1 ] || { echo "== DRY-RUN complete: $OUT"; echo "   test it:  UT_RELEASE_BASE=file://$(dirname "$OUT") bash docs/install.sh --line 5.9 --nightly   (unsigned tree: soft mode warns)"; }
