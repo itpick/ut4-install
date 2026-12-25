@@ -220,5 +220,9 @@ PYEOF
 else echo "(python3 missing - ut4-play auth test skipped)"; fi
 
 echo
+echo "-- promote-to-stable safety (tests/release59/promote-safety.sh)"
+if bash "$ROOT/tests/release59/promote-safety.sh"; then PASS=$((PASS+1)); else FAIL=$((FAIL+1)); fi
+
+echo
 echo "RESULT: $PASS passed, $FAIL failed"
 [ "$FAIL" = 0 ]

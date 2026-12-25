@@ -8,7 +8,8 @@
 # install paths serve the promoted build. The shared block store is never touched -
 # stable and nightly reference the same content-addressed blocks.
 #
-# Idempotent: stale stable assets of the same name are deleted before re-upload.
+# Safe: new assets are uploaded and verified under temporary names first; only if all succeed are they swapped in
+# and the index re-signed. A failed upload exits non-zero with stable (assets + signed index) untouched.
 # Requires: bash, jq, curl. Token: $UT_GH_TOKEN, else `gh auth token`.
 #
 #   platform       mac | linux | win64
@@ -27,8 +28,8 @@ TOKEN="${UT_GH_TOKEN:-$(gh auth token 2>/dev/null)}"
 
 SRC_TAG="client-${PLAT}-${SRC_CH}"
 DST_TAG="client-${PLAT}-${LINE_PFX}stable"
-API="https://api.github.com/repos/$REPO"
-UP="https://uploads.github.com/repos/$REPO"
+API="${UT_API_URL:-https://api.github.com/repos/$REPO}"
+UP="${UT_UPLOADS_URL:-https://uploads.github.com/repos/$REPO}"
 GH()  { curl -s -H "Authorization: token $TOKEN" "$@"; }
 say() { echo "[$(date +%T)] $*"; }
 
@@ -52,40 +53,45 @@ fi
 names=$(GH "$API/releases/$src_rid/assets?per_page=100" | jq -r '.[] | select((.name|test("\\.pdb$")|not) and (.name|test("^release-index\\.json(\\.sig)?$")|not)) | .name')
 [ -n "$names" ] || { echo "X source release has no assets"; exit 1; }
 
-# Drop stable's old signed index before its assets change: until the new one is signed below the
-# release reads "unsigned" (tolerated in soft mode), not "signed but wrong" (fatal for installers).
-for iname in release-index.json release-index.json.sig; do
-  old=$(GH "$API/releases/$dst_rid/assets?per_page=100" | jq -r --arg n "$iname" '.[]|select(.name==$n)|.id')
-  [ -n "$old" ] && GH -X DELETE "$API/releases/assets/$old" >/dev/null
-done
-
-fail=0
+# Phase A: fetch every asset and upload it next to the live one under "<name>.promote-tmp", verified by
+# size/digest. Nothing live (assets, signed index) is touched, so any failure here leaves stable exactly
+# as it was. Phase B (only if all of A succeeded) swaps the new assets in and re-signs at once.
+. "$(cd "$(dirname "$0")" && pwd)/lib-release-swap.sh"
+rs_init "$API" "$UP" "$TOKEN"
+rs_clean_tmp "$dst_rid"
+fail=0; uploaded=""
+# manifests last in the swap, so a half-swapped release never has a new manifest pointing at old parts
+names=$(printf '%s\n' "$names" | awk '/^manifest\./{m=m $0 "\n"; next} {print} END{printf "%s", m}')
 while IFS= read -r name; do
   [ -n "$name" ] || continue
-  url=$(GH "$API/releases/$src_rid/assets?per_page=100" | jq -r --arg n "$name" '.[]|select(.name==$n)|.url')
+  src_json=$(GH "$API/releases/$src_rid/assets?per_page=100" | jq -c --arg n "$name" '.[]|select(.name==$n)')
+  url=$(printf '%s' "$src_json" | jq -r .url); ssz=$(printf '%s' "$src_json" | jq -r .size)
   say "  fetch $name"
-  # -f + exit status: without them an HTTP error body (bad token, rate limit) or a transfer cut
-  # off mid-file was non-empty, passed the -s test, and got uploaded over the stable asset.
+  # -f + exit status + size check: an HTTP error body or a transfer cut off mid-file must never be uploaded.
   if ! curl -fsSL -H "Authorization: token $TOKEN" -H "Accept: application/octet-stream" -o "$WORK/$name" "$url" \
-     || [ ! -s "$WORK/$name" ]; then
-    echo "  X download failed: $name"; rm -f "$WORK/$name"; fail=1; continue
+     || [ ! -s "$WORK/$name" ] || [ "$(wc -c < "$WORK/$name" | tr -d ' ')" != "$ssz" ]; then
+    rs_fail "$name" "download from $SRC_TAG failed"; rm -f "$WORK/$name"; fail=1; continue
   fi
-  # delete stale destination asset of the same name
-  old=$(GH "$API/releases/$dst_rid/assets?per_page=100" | jq -r --arg n "$name" '.[]|select(.name==$n)|.id')
-  [ -n "$old" ] && GH -X DELETE "$API/releases/assets/$old" >/dev/null
-  ok=0
-  for att in 1 2 3 4 5; do
-    code=$(curl -s -o /dev/null -w '%{http_code}' --connect-timeout 30 --speed-limit 10240 --speed-time 180 --max-time 1800 \
-      -H "Authorization: token $TOKEN" -H "Content-Type: application/octet-stream" \
-      --data-binary @"$WORK/$name" "$UP/releases/$dst_rid/assets?name=$name")
-    [ "$code" = 201 ] && { ok=1; break; }
-    old=$(GH "$API/releases/$dst_rid/assets?per_page=100" | jq -r --arg n "$name" '.[]|select(.name==$n)|.id'); [ -n "$old" ] && GH -X DELETE "$API/releases/assets/$old" >/dev/null
-    sleep 4
-  done
+  if rs_upload_tmp "$dst_rid" "$name" "$WORK/$name"; then uploaded="$uploaded$name
+"; say "  -> uploaded+verified $name"; else fail=1; fi
   rm -f "$WORK/$name"
-  if [ "$ok" = 1 ]; then say "  -> uploaded $name"; else echo "  X upload FAILED: $name"; fail=1; fi
 done <<EOF
 $names
+EOF
+
+if [ "$fail" != 0 ]; then
+  rs_clean_tmp "$dst_rid"
+  echo "ERROR promotion FAILED, $DST_TAG left unchanged (old assets and signed index intact). Failures:" >&2
+  rs_errors >&2; exit 1
+fi
+
+# Phase B: swap. The index is dropped only now (seconds before it is re-signed below), not before the transfers.
+rs_drop_index "$dst_rid"
+while IFS= read -r name; do
+  [ -n "$name" ] || continue
+  rs_swap "$dst_rid" "$name" || fail=1
+done <<EOF
+$uploaded
 EOF
 
 # Drop split parts on stable that the promoted build doesn't have (a smaller build has fewer
@@ -101,7 +107,7 @@ fi
 
 if [ "$fail" = 0 ]; then
   # sign the promoted stable release (docs/SIGNING.md); UT_SIGN_REQUIRED=1 makes a failure fatal
-  if ! GH_TOKEN="${GH_TOKEN:-$TOKEN}" bash "$(cd "$(dirname "$0")" && pwd)/sign-release.sh" "$PLAT" "${LINE_PFX}stable"; then
+  if ! GH_TOKEN="${GH_TOKEN:-$TOKEN}" bash "${UT_SIGN_SCRIPT:-$(cd "$(dirname "$0")" && pwd)/sign-release.sh}" "$PLAT" "${LINE_PFX}stable"; then
     if [ "${UT_SIGN_REQUIRED:-0}" = 1 ]; then echo "X signing failed (UT_SIGN_REQUIRED=1)"; exit 1; fi
     say "WARNING: $DST_TAG NOT signed (soft-mode installers will warn). Re-run: scripts/sign-release.sh $PLAT ${LINE_PFX}stable"
   fi
@@ -110,5 +116,6 @@ fi
 if [ "$fail" = 0 ]; then
   say "DONE: $DST_TAG now serves the $SRC_CH build. Installer default (stable) will pick it up."
 else
-  echo "X promotion completed with errors - re-run to retry failed assets"; exit 1
+  echo "ERROR promotion completed with errors; $DST_TAG may be unsigned. Failures:" >&2; rs_errors >&2
+  echo "Re-run to retry; sign: scripts/sign-release.sh $PLAT ${LINE_PFX}stable" >&2; exit 1
 fi
