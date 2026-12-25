@@ -149,7 +149,7 @@ start_key_watcher(){ { : </dev/tty; } 2>/dev/null || return 0; [ -n "$UT_WATCHER
     done ) & UT_WATCHER=$!; }
 # '|| true': with no controlling terminal the watcher has already exited, kill fails, and as
 # the last command of an && list that tripped set -e and silently ended the installer.
-stop_key_watcher(){ [ -n "$UT_WATCHER" ] && kill "$UT_WATCHER" 2>/dev/null || true; UT_WATCHER=""; }
+stop_key_watcher(){ [ -n "$UT_WATCHER" ] && { kill "$UT_WATCHER"; wait "$UT_WATCHER"; } 2>/dev/null || true; UT_WATCHER=""; }   # wait: no "Terminated" job notice
 trap 'stop_key_watcher' EXIT
 ask()  { local p="$1" d="$2" a=""; if { : </dev/tty; } 2>/dev/null; then printf '%s' "$p" >/dev/tty; IFS= read -r a </dev/tty || a=""; fi; printf '%s' "${a:-$d}"; }
 md5of(){ if command -v md5 >/dev/null; then md5 -q "$1"; else md5sum "$1" | awk '{print $1}'; fi; }
