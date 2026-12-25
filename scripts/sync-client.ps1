@@ -91,7 +91,7 @@ if (Get-Command UT-Verify-Index -ErrorAction SilentlyContinue) {
   $src = UT-Verify-Index $BuildTag (Join-Path $InstallDir ".ut-seq")
   if ($src -eq 1) { throw "UT_SIGFAIL: signed release index for $BuildTag did not verify" }
   if ($src -eq 0) {
-    $signed = $true; Detail "release index signature OK (sequence $($global:UT_IdxSeq))"
+    $signed = $true; Write-Host "OK  release index signature verified (sequence $($global:UT_IdxSeq))" -ForegroundColor Green
     if (-not (UT-Check-File $mfile "manifest.tsv")) {
       # a mirror may be stale: retry the manifest straight from GitHub before giving up
       try { Invoke-WebRequest -Uri "$DlBase/$BuildTag/manifest.tsv" -OutFile $mfile -UseBasicParsing } catch {}
