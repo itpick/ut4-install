@@ -106,7 +106,7 @@ if [ "$SIG_LIB" = 1 ]; then
   rc=0; ut_verify_index "$BUILD_TAG" "$DEST/.ut-seq" || rc=$?
   [ "$rc" = 1 ] && exit 3   # 3 = signature/hash failure: the installer must not fall back to another path
   if [ "$rc" = 0 ]; then
-    SIGNED=1; detail "release index signature OK (sequence $UT_IDX_SEQ)"
+    SIGNED=1; echo "OK  release index signature verified (sequence $UT_IDX_SEQ)"
     if ! ut_check_file "$TMP/manifest.tsv" manifest.tsv 2>/dev/null; then
       # a mirror may be stale: retry the manifest straight from GitHub before giving up
       curl -fsSL "$DLBASE/$BUILD_TAG/manifest.tsv" -o "$TMP/manifest.tsv" 2>/dev/null && ut_check_file "$TMP/manifest.tsv" manifest.tsv || { echo "X manifest.tsv does not match the signed index - refusing to continue"; exit 3; }
