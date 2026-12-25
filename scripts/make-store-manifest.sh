@@ -204,7 +204,8 @@ if [ "$DRY" = 1 ]; then say "DRY-RUN OK: release tree in $OUT ($BUILD_TAG, $STOR
 # UT_SIGN_REQUIRED=1 turns a signing failure into a failed publish (use it once installers are strict).
 sign_rc=0
 SIGN="$(cd "$(dirname "$0")" && pwd)/sign-release.sh"
-for ch in "$BUILD" store; do
+# the store this build really uses: client-<plat>-store (5.8) or client-<plat>-store-59 (59-* builds)
+for ch in "$BUILD" "${STORE_TAG#client-$PLAT-}"; do
   GH_TOKEN="${GH_TOKEN:-$TOKEN}" bash "$SIGN" "$PLAT" "$ch" || sign_rc=1
 done
 if [ "$sign_rc" != 0 ]; then
