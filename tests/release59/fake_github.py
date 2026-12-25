@@ -31,7 +31,9 @@ class H(BaseHTTPRequestHandler):
         m = re.match(r"/api/releases/tags/(.+)$", p)
         if m: return self.send(200, {"id": rel[m.group(1)]["id"]}) if m.group(1) in rel else self.send(404)
         m = re.match(r"/api/releases/(\d+)/assets$", p)
-        if m: return self.send(200, [self.js(a, port) for a in byid[int(m.group(1))]["assets"]])
+        if m:      # everything is on page 1
+            if parse_qs(u.query).get("page", ["1"])[0] != "1": return self.send(200, [])
+            return self.send(200, [self.js(a, port) for a in byid[int(m.group(1))]["assets"]])
         m = re.match(r"/dl/(\d+)$", p)
         if m:
             _, a = self.find(int(m.group(1))); return self.send(200, raw=a["data"]) if a else self.send(404)
