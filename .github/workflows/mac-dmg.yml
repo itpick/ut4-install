@@ -32,7 +32,7 @@ concurrency:
 
 jobs:
   build:
-    runs-on: macos-14   # arm64
+    runs-on: macos-latest   # arm64 (Apple Silicon)
     env:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       TAG: installer-mac
@@ -55,6 +55,7 @@ jobs:
           codesign -dv "$app" 2>&1 | grep -q 'Signature=adhoc'
           res="$app/Contents/Resources"
           cmp "$res/install-bundled.command" docs/install.command
+          test "$(uname -m)" = arm64
           "$res/launcher.sh" --check                                   # arm64 runner: OK
           rc=0; UT4_INSTALLER_ARCH=x86_64 "$res/launcher.sh" --check || rc=$?
           test "$rc" = 3                                               # Intel: refused
