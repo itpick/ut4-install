@@ -3,7 +3,8 @@
 ; copy bundled at build time) and runs it in a visible PowerShell window. Per-user, no admin.
 ;
 ; Build:  makensis -DPS1=<path to docs/install.ps1> -DOUTFILE=UT4-Hub-Installer.exe UT4-Hub-Installer.nsi
-; Silent: UT4-Hub-Installer.exe /S [/LINE=5.9|5.8] [/DIR=C:\path] [/NOMAPS]
+; Silent: UT4-Hub-Installer.exe /S [/DIR=C:\path] [/NOMAPS]
+; Installs UE 5.9 only. (The 5.8 line is still reachable through install.ps1 -Line 5.8.)
 
 Unicode true
 !include "MUI2.nsh"
@@ -26,13 +27,11 @@ InstallDir "$PROFILE\UnrealTournament59"   ; only used as a placeholder; the rea
 ShowInstDetails show
 BrandingText "UT4 community build - unofficial"
 
-Var Line        ; "5.9" or "5.8"
+Var Line        ; always "5.9"
 Var UTDir       ; install folder
 Var UTDirAuto   ; the default for the chosen line, so we know if the user customised it
 Var NoMaps      ; "1" = skip maps
 Var PS1Src      ; install.ps1 URL or path (test hook: /PS1=)
-Var RadioNew
-Var RadioOld
 Var DirEdit
 Var MapsBox
 Var Dlg
@@ -40,7 +39,7 @@ Var PS
 
 !define MUI_ABORTWARNING
 !define MUI_WELCOMEPAGE_TITLE "Install Unreal Tournament (UT4 community build)"
-!define MUI_WELCOMEPAGE_TEXT "This sets up the free, community-run Unreal Tournament port on Unreal Engine 5.9 (or 5.8).$\r$\n$\r$\nIt downloads the game (several GB) from GitHub releases of ut4-hub/ut4-install, verifies the signed release index, unpacks it and installs the Visual C++ runtime the game needs.$\r$\n$\r$\nUnder the hood this runs the same install.ps1 shown on the install page, in a PowerShell window so you can watch progress. No administrator rights needed."
+!define MUI_WELCOMEPAGE_TEXT "This sets up the free, community-run Unreal Tournament port on Unreal Engine 5.9.$\r$\n$\r$\nIt downloads the game (several GB) from GitHub releases of ut4-hub/ut4-install, verifies the signed release index, unpacks it and installs the Visual C++ runtime the game needs.$\r$\n$\r$\nUnder the hood this runs the same install.ps1 shown on the install page, in a PowerShell window so you can watch progress. No administrator rights needed."
 !define MUI_FINISHPAGE_TITLE "Done"
 !define MUI_FINISHPAGE_TEXT "The installer finished. The PowerShell window printed the install location and how to start the game (there is also a Start Menu shortcut, UT4 (signed in)).$\r$\n$\r$\nTo remove the game later, just delete its folder (and the Start Menu shortcut)."
 
@@ -53,11 +52,7 @@ Page custom OptionsPage OptionsLeave
 ; ---------------------------------------------------------------------------
 Function DefaultDirFor
   ; in: $0 = line; out: $0 = default dir (matches install.ps1)
-  ${If} $0 == "5.8"
-    StrCpy $0 "$PROFILE\UnrealTournament58"
-  ${Else}
-    StrCpy $0 "$PROFILE\UnrealTournament59"
-  ${EndIf}
+  StrCpy $0 "$PROFILE\UnrealTournament59"
 FunctionEnd
 
 Function .onInit
@@ -68,14 +63,9 @@ Function .onInit
   ClearErrors
   ${GetOptions} $R0 "/LINE=" $R1
   ${IfNot} ${Errors}
-    ${If} $R1 == "5.8"
-    ${OrIf} $R1 == "58"
-      StrCpy $Line "5.8"
-    ${ElseIf} $R1 == "5.9"
-    ${OrIf} $R1 == "59"
-      StrCpy $Line "5.9"
-    ${Else}
-      MessageBox MB_OK|MB_ICONSTOP "Unknown /LINE=$R1 (use 5.9 or 5.8)." /SD IDOK
+    ${If} $R1 != "5.9"
+    ${AndIf} $R1 != "59"
+      MessageBox MB_OK|MB_ICONSTOP "This installer installs UE 5.9 only (/LINE=$R1 is not offered). For the old 5.8 line use install.ps1 -Line 5.8." /SD IDOK
       SetErrorLevel 2
       Abort
     ${EndIf}
@@ -105,25 +95,15 @@ FunctionEnd
 
 ; ---- options page: line, folder, maps -------------------------------------
 Function OptionsPage
-  !insertmacro MUI_HEADER_TEXT "Choose what to install" "Pick the game version and where to put it."
+  !insertmacro MUI_HEADER_TEXT "Choose where to install" "Unreal Tournament on Unreal Engine 5.9."
   nsDialogs::Create 1018
   Pop $Dlg
   ${If} $Dlg == error
     Abort
   ${EndIf}
 
-  ${NSD_CreateLabel} 0 0 100% 12u "Game version"
+  ${NSD_CreateLabel} 0 0 100% 24u "Installs Unreal Tournament on Unreal Engine 5.9 into its own folder (it does not touch an existing 5.8 install)."
   Pop $0
-  ${NSD_CreateRadioButton} 8u 14u 100% 12u "UE 5.9 (recommended) - a fresh install in its own folder"
-  Pop $RadioNew
-  ${NSD_AddStyle} $RadioNew ${WS_GROUP}
-  ${NSD_CreateRadioButton} 8u 28u 100% 12u "UE 5.8 - the previous version (not compatible with 5.9 servers)"
-  Pop $RadioOld
-  ${If} $Line == "5.8"
-    ${NSD_Check} $RadioOld
-  ${Else}
-    ${NSD_Check} $RadioNew
-  ${EndIf}
 
   ${NSD_CreateLabel} 0 50u 100% 12u "Install folder (needs roughly 10-16 GB free)"
   Pop $0
@@ -144,8 +124,6 @@ Function OptionsPage
   ${NSD_CreateLabel} 0 108u 100% 24u "Downloads come from github.com/ut4-hub/ut4-install releases. This installer is not code-signed yet; Windows may have warned you about it."
   Pop $0
 
-  ${NSD_OnClick} $RadioNew OnLineChange
-  ${NSD_OnClick} $RadioOld OnLineChange
   nsDialogs::Show
 FunctionEnd
 
@@ -158,29 +136,8 @@ Function OnBrowse
   ${EndIf}
 FunctionEnd
 
-Function OnLineChange
-  ; switching version moves the folder to that version's default, unless the user typed their own
-  ${NSD_GetText} $DirEdit $1
-  ${If} $1 == $UTDirAuto
-    ${NSD_GetState} $RadioOld $2
-    ${If} $2 == ${BST_CHECKED}
-      StrCpy $0 "5.8"
-    ${Else}
-      StrCpy $0 "5.9"
-    ${EndIf}
-    Call DefaultDirFor
-    StrCpy $UTDirAuto $0
-    ${NSD_SetText} $DirEdit $0
-  ${EndIf}
-FunctionEnd
-
 Function OptionsLeave
-  ${NSD_GetState} $RadioOld $0
-  ${If} $0 == ${BST_CHECKED}
-    StrCpy $Line "5.8"
-  ${Else}
-    StrCpy $Line "5.9"
-  ${EndIf}
+  StrCpy $Line "5.9"
   ${NSD_GetText} $DirEdit $UTDir
   ${NSD_GetState} $MapsBox $0
   ${If} $0 == ${BST_CHECKED}
