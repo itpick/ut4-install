@@ -228,6 +228,14 @@
         <p><strong>The installer isn't code-signed yet</strong>, so Windows SmartScreen may say &ldquo;Windows protected your PC&rdquo;; choose <strong>More info → Run anyway</strong>. It downloads and runs the same <code>install.ps1</code> shown above.</p>
       </div>
 
+      <div class="exebox" id="macBox">
+        <h3>Prefer a normal installer? macOS installer (.dmg)</h3>
+        <p>A small setup app for UE 5.9 (Apple Silicon): open the disk image, run <strong>Install UT4</strong>, pick the folder and whether to get the maps, and it does the rest in a Terminal window. No admin password needed. It needs a Mac with Apple Silicon (M1 or newer).</p>
+        <a class="exe-btn" id="macBtn" href="https://github.com/ut4-hub/ut4-install/releases/download/installer-mac/UT4-Hub-Installer.dmg">⬇ Download UT4-Hub-Installer.dmg</a>
+        <p>SHA-256: <code id="macSha">see the <a href="https://github.com/ut4-hub/ut4-install/releases/download/installer-mac/UT4-Hub-Installer.dmg.sha256">.sha256 file</a></code></p>
+        <p><strong>The app isn't notarized by Apple</strong> (it is signed ad-hoc), so macOS blocks it the first time. <strong>macOS 15 Sequoia and newer:</strong> double-click <strong>Install UT4</strong>, click <strong>Done</strong> on the &ldquo;Not Opened&rdquo; message, then open <strong>System Settings → Privacy &amp; Security</strong>, click <strong>Open Anyway</strong> next to &ldquo;Install UT4&rdquo; and confirm. <strong>Older macOS:</strong> right-click (or Control-click) <strong>Install UT4 → Open</strong>, then <strong>Open</strong>. It downloads and runs the same <code>install.command</code> as the one-liner above.</p>
+      </div>
+
       <p class="dl-alt" id="dlAlt"></p>
       <div class="secnote" id="secNote"></div>
 
@@ -416,7 +424,9 @@ function render(){
   secNote.classList.remove("show"); secNote.innerHTML = "";
   const exeBox = document.getElementById("exeBox");
   exeBox.classList.toggle("show", currentOS === "windows");
-  if (currentOS === "windows") loadExeSha();
+  if (currentOS === "windows") loadAssetSha("installer-win", "UT4-Hub-Installer.exe", "exeSha");
+  document.getElementById("macBox").classList.toggle("show", currentOS === "macos");
+  if (currentOS === "macos") loadAssetSha("installer-mac", "UT4-Hub-Installer.dmg", "macSha");
 
   if (currentOS && DOWNLOAD.os[currentOS]) {
     const os = DOWNLOAD.os[currentOS];
@@ -457,16 +467,16 @@ function render(){
   }
 }
 
-let exeShaLoaded = false;
-function loadExeSha(){
+const shaLoaded = {};
+function loadAssetSha(tag, asset, elId){
   // The release asset's digest comes from the GitHub API, so the hash shown here never goes stale.
-  if (exeShaLoaded) return; exeShaLoaded = true;
-  fetch("https://api.github.com/repos/ut4-hub/ut4-install/releases/tags/installer-win")
+  if (shaLoaded[tag]) return; shaLoaded[tag] = true;
+  fetch("https://api.github.com/repos/ut4-hub/ut4-install/releases/tags/" + tag)
     .then(r => r.ok ? r.json() : Promise.reject())
     .then(j => {
-      const a = (j.assets || []).find(x => x.name === "UT4-Hub-Installer.exe");
+      const a = (j.assets || []).find(x => x.name === asset);
       const h = a && a.digest && a.digest.replace(/^sha256:/, "");
-      if (h) document.getElementById("exeSha").textContent = h;
+      if (h) document.getElementById(elId).textContent = h;
     }).catch(() => {});
 }
 
