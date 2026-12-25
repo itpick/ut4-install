@@ -30,7 +30,7 @@ rs_upload_tmp() {
     rs_delete_named "$rid" "$tmp"
     code=$(curl -s -o /dev/null -w '%{http_code}' --connect-timeout 30 --speed-limit 10240 --speed-time "${UT_STALL_SECS:-180}" --max-time "${UT_UPLOAD_MAX_SECS:-1800}" \
       -H "Authorization: token $RS_TOKEN" -H "Content-Type: application/octet-stream" \
-      --data-binary @"$file" "$RS_UP/releases/$rid/assets?name=$tmp"); crc=$?
+      -X POST -T "$file" "$RS_UP/releases/$rid/assets?name=$tmp"); crc=$?
     if [ "$code" = 201 ]; then
       got=$(rs_asset_field "$rid" "$tmp" .size)
       if [ "$got" = "$want" ]; then
