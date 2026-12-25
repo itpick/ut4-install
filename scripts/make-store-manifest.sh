@@ -98,7 +98,7 @@ upload_asset() {  # <release_id> <name> <filepath>  (stall-resilient + delete-th
     code=$(curl -s -o "$TMP/up.out" -w '%{http_code}' -X POST \
       --connect-timeout 30 --speed-limit 51200 --speed-time "${UT_STALL_SECS:-180}" \
       -H "Authorization: token $TOKEN" -H "Content-Type: application/octet-stream" \
-      --data-binary @"$fp" "$UP/releases/$rid/assets?name=$name")
+      -X POST -T "$fp" "$UP/releases/$rid/assets?name=$name")
     [ "$code" = "201" ] && return 0
     # a stalled/failed POST can leave a partial 'starter' asset; delete it before retry
     aid=$(asset_id "$rid" "$name")
