@@ -271,6 +271,7 @@ function Install-Client {
   # Downloads only files whose hash changed vs the installed manifest (fresh install
   # pulls everything; an update pulls just the delta). Falls back to the full tarball
   # if the manifest or the sync helper isn't reachable.
+  $syncFailed = $false
   if (Url-Exists "$DownloadBase/manifest.tsv") {
     Detail "Incremental update available - syncing only changed files ..."
     try {
@@ -280,7 +281,14 @@ function Install-Client {
       $sctext = (Invoke-WebRequest -Uri "$RawBase/scripts/sync-client.ps1" -UseBasicParsing).Content
       if ($sctext -is [byte[]]) { $sctext = [Text.Encoding]::UTF8.GetString($sctext) }
       $sb = [ScriptBlock]::Create($sctext)
-      & $sb $Plat $BuildTag $InstallDir    # drives its own progress phases; shares $global:UTDetailed
+      # A failed sync drops the damaged blocks it found and keeps the good ones, so a second pass only fetches what is
+      # missing. A signature failure (UT_SIGFAIL) is never retried.
+      try { & $sb $Plat $BuildTag $InstallDir }    # drives its own progress phases; shares $global:UTDetailed
+      catch {
+        if ($_.Exception.Message -like 'UT_SIGFAIL*') { throw }
+        End-Phase; Warn "The download was incomplete or damaged ($($_.Exception.Message)) - fetching the missing part again ..."
+        & $sb $Plat $BuildTag $InstallDir
+      }
       End-Phase
       Ok "Client up to date (incremental)."
       return
@@ -288,11 +296,13 @@ function Install-Client {
       End-Phase
       # UT_SIGFAIL = the signed release index did not check out. Never fall back to another path for that.
       if ($_.Exception.Message -like 'UT_SIGFAIL*') { Die "Release signature/hash verification failed - not installing ($($_.Exception.Message)). See docs/SIGNING.md." }
+      $syncFailed = $true
       Warn "Incremental sync failed ($($_.Exception.Message)) - falling back to the full archive."
     }
   }
 
-  if ((Test-Path $exePath) -and -not $Force) {
+  # Files of an unfinished sync are not an install, so they never count as "already present".
+  if ((Test-Path $exePath) -and -not $Force -and -not $syncFailed) {
     Ok "Client already present at $InstallDir"
     $ans = Read-Host "Re-download and reinstall the client? [y/N]"
     if ($ans -notmatch '^[yY]') { return }
