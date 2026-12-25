@@ -634,6 +634,6 @@ if (Test-Path (Join-Path $InstallDir "ut4-play.ps1")) {
   Write-Host "    powershell -ExecutionPolicy Bypass -File `"$(Join-Path $InstallDir 'ut4-play.ps1')`"   (or Start Menu > UT4 (signed in))"
 }
 Write-Host ""
-if ($env:UT_NO_LAUNCH -eq "1") { exit 0 }   # automation / UT4-Hub-Installer.exe /S: do not prompt or launch
+if ($env:UT_NO_LAUNCH -eq "1") { return }   # automation / UT4-Hub-Installer.exe /S: do not prompt or launch. return, not exit: under irm | iex an exit ends the caller's whole PowerShell session (and logs "TerminatingError: System error." in a transcript)
 $go = Read-Host "Launch the game now? [Y/n]"
 if ($go -notmatch '^[nN]') { Start-Process -FilePath $gameExe }
