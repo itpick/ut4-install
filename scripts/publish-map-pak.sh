@@ -10,8 +10,8 @@
 #   publish-map-pak.sh --sign-only win               just (re)sign the release
 #   publish-map-pak.sh --dry-run mac *.pak           validate names, show what would happen
 #
-# * Archive: after a successful upload each pak is also copied to the local master archive (node3:
-#   $UT_MAP_ARCHIVE = pick@192.168.69.3:/mnt/nvme/ut4/maps59, one dir per OS: linux/ win/ mac/) and that dir's
+# * Archive: after a successful upload each pak is also copied to the local master archive (a host of the maintainers' LAN:
+#   $UT_MAP_ARCHIVE = user@host-a:/path/to/maps59, one dir per OS: linux/ win/ mac/) and that dir's
 #   SHA256SUMS is updated. Only run this helper on paks that passed their checks. An archive failure is a loud
 #   warning (exit 3 at the end) but never undoes the upload; --no-archive skips it; UT_MAP_ARCHIVE="" disables it.
 # * Only maps-<plat>-v2 is ever touched (v1 = 5.8 is never written). The release is created as a
@@ -22,16 +22,25 @@
 # * Signing is serialised: a local lock (mkdir) stops two runs on one host, and after signing the helper
 #   re-reads the release and re-signs if an upload from another host/agent landed in between (so the final index
 #   always lists every asset). Key: UT_SIGN_KEY_FILE / UT4_RELEASE_SIGNING_KEY / ~/.config/ut4-release-signing.
+# Settings that are not in git: the archive target comes from $UT_MAP_ARCHIVE or from the git-ignored local/ut4-local.env (template: local/ut4-local.env.example;
+#   or UT_LOCAL_ENV=<file>).  Neither set and archiving wanted: the helper stops (exit 78) and says so; --no-archive / UT_MAP_ARCHIVE="" skip it on purpose.
 # Needs: gh (logged in, write access to ut4-hub/ut4-install), jq, ssh-keygen, sha256sum or shasum.
 set -euo pipefail
-MODE=run; ARCHIVE="${UT_MAP_ARCHIVE-pick@192.168.69.3:/mnt/nvme/ut4/maps59}"
+MODE=run
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+UT_LOCAL_ENV="${UT_LOCAL_ENV:-$HERE/../local/ut4-local.env}"
+if [ -z "${UT_MAP_ARCHIVE+x}" ] && [ -f "$UT_LOCAL_ENV" ]; then set -a; . "$UT_LOCAL_ENV"; set +a; fi   # real settings (not in git)
+ARCHIVE="${UT_MAP_ARCHIVE-__UNSET__}"
 while [ $# -gt 0 ]; do case "$1" in
   --no-archive) ARCHIVE=""; shift ;;
   --no-sign) MODE=nosign; shift ;; --sign-only) MODE=signonly; shift ;; --dry-run) MODE=dry; shift ;; *) break ;; esac; done
+if [ "$ARCHIVE" = "__UNSET__" ]; then
+  if [ "$MODE" = run ]; then echo "X no archive target: set UT_MAP_ARCHIVE=user@host:/dir or create $UT_LOCAL_ENV (template: local/ut4-local.env.example); --no-archive or UT_MAP_ARCHIVE=\"\" skips the archive" >&2; exit 78; fi
+  ARCHIVE=""
+fi
 PLAT="${1:?usage: publish-map-pak.sh [--no-sign|--sign-only|--dry-run] <linux|mac|win> [pak ...]}"; shift
 case "$PLAT" in linux|mac|win) ;; win64) PLAT=win ;; *) echo "X bad platform '$PLAT'" >&2; exit 1 ;; esac
 REPO="${UT_REPO:-ut4-hub/ut4-install}"; TAG="maps-$PLAT-v2"
-HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 sha256of() { if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1" | cut -d' ' -f1; else shasum -a 256 "$1" | awk '{print $1}'; fi; }
 say() { echo "[map-pak $PLAT] $*"; }
 LOCK="${TMPDIR:-/tmp}/ut4-maps-$PLAT-v2.lock"

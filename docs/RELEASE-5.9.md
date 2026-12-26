@@ -40,7 +40,7 @@ map-conversion work and are not cooked by these scripts unless `COMMUNITY=1`.
 
 | Platform | Where it must run | Command |
 |---|---|---|
-| Linux | node2 `/mnt/nvme/ut4` (docker, shared DDC, `--network none`) | `bash /mnt/nvme/ut4/cook-59-full.sh client` (copy of `scripts/release59/cook-59-full.sh`) |
+| Linux | host-b `/mnt/nvme/ut4` (docker, shared DDC, `--network none`) | `bash /mnt/nvme/ut4/cook-59-full.sh client` (copy of `scripts/release59/cook-59-full.sh`) |
 | Win64 | the build VM (`G:\UE59`); the Linux editor cannot cook D3D shaders | `scripts/release59/cook-win64.txt` |
 | Mac | the Mac that owns `/Volumes/UE59Mac`; Metal shaders | `scripts/release59/cook-mac.txt` |
 
@@ -64,7 +64,7 @@ copies), run `RunUAT.sh` from that root. Verify with the client console command 
 ## 2. Per-map paks (the downloadable map set)
 
 ```bash
-# Linux (node2)
+# Linux (host-b)
 bash /mnt/nvme/ut4/build-all-paks-59.sh Linux      # -> /mnt/nvme/ut4/maps59-Linux/<Map>-LinuxNoEditor.pak + checksums-Linux.txt
 # Mac (on the Mac)
 E=/Volumes/UE59Mac/UnrealEngine OUT=/Volumes/UE59Mac/maps59-Mac bash scripts/release59/build-all-paks-59.sh Mac
@@ -133,7 +133,7 @@ Dry run first. It hashes and splits everything and writes a local `file://` rele
 
 ```bash
 cd ut4-install
-# Linux (on node2, bash 4+; needs jq, zstd)
+# Linux (on host-b, bash 4+; needs jq, zstd)
 scripts/release59/publish-client-59.sh linux /mnt/nvme/ut4/ue59/UnrealTournament/Saved/StagedBuilds/Linux
 # Mac (Homebrew bash 5: macOS /bin/bash is 3.2)
 /opt/homebrew/bin/bash scripts/release59/publish-client-59.sh mac /Volumes/UE59Mac/UnrealEngine/UnrealTournament/Saved/StagedBuilds/Mac
@@ -244,7 +244,7 @@ To undo a flip, change the same one line back; people who already installed 5.9 
 ## 8. Servers
 
 * Image: `ghcr.io/ut4-hub/ut4-install:server-5.9`, built from `server/docker/` (PR #64; see its README for the build and
-  self-hosting on 5.9). The server cook is `bash /mnt/nvme/ut4/cook-59-full.sh server` on node2 (stages
+  self-hosting on 5.9). The server cook is `bash /mnt/nvme/ut4/cook-59-full.sh server` on host-b (stages
   `StagedBuilds/LinuxServer` with every map the hub can spawn, one ~930 MB pak); the image is built locally as
   `server-5.9-dev` (about 1.2 GB) and pushed as `server-5.9` only after the nightly passes. Merge the gitops PR
   only after that push, or the pod goes into ImagePullBackOff.
@@ -265,7 +265,7 @@ To undo a flip, change the same one line back; people who already installed 5.9 
   *before* signing, so the index lists it.
 * **Tokens.** The scripts use `gh auth token` (or `UT_GH_TOKEN`). On a box without `gh`, pass the token on stdin into an
   env var for one command; never write it to a file.
-* **Server image from node2.** `docker push` and `docker save` fail there (containerd image store + legacy builder: blobs
+* **Server image from host-b.** `docker push` and `docker save` fail there (containerd image store + legacy builder: blobs
   missing). Export the rootfs and push with crane: `docker create` + `docker export`, then
   `crane append -f rootfs.tar -t <ref>` and `crane mutate <ref> --entrypoint ... --user 1000 -w /server -e HOME=/server
   -e PATH=... -l ... --set-platform linux/amd64 -t <ref>`, with `DOCKER_CONFIG` in `/dev/shm`.
@@ -282,7 +282,7 @@ To undo a flip, change the same one line back; people who already installed 5.9 
   applied before the release cook (it changes base-pak content, so it is a base pak republish on all three OSes).
 * **DM-Deadfall intermittent crash** (1 in 4 runs): `Assertion failed: !bPostEvaluatingAnimation` (engine `#if DO_CHECK checkf`, `SkeletalMeshComponent.cpp:3195`, PostAnimEvaluation re-entered for a character mesh); issue ut4-hub/UnrealTournament#9. We ship Development builds, where the check is fatal.
 * **5.9.1 list:** (1) the material fixer above; (2) decide the shipped configuration: ship Shipping, or Development with the `.debug`/`.sym` symbols kept for crash triage; (3) the Deadfall re-entrancy; (4) the base pak's missing `/MeshModelingToolsetExp` material; (5) the Intel-graphics client memory growth below (run-time pipeline creation in the Vulkan driver path; glibc settings tested, none help).
-* **Startup SIGSEGV** in `FSlateTextureAtlas::CopyDataIntoSlot` (via `SUTStyle::Initialize` -> `FSlateRHIResourceManager::LoadStyleResources`, a memcpy into the atlas buffer before any map loads): seen at least twice. Counts: 1 in 92 client runs visible in the node2 logs since 2026-12-24 (the 02:04 Korbin run, same as the first sighting at 1 in 73), plus the converter's re-check hit with the hotfix binary (its log is not on node2/node3). Passes on rerun, no oversized-brush warning. Treat the rate as unknown but around 1-2%; it is on the 5.9.1 list (build with symbols, `LogSlate Verbose`, check atlas size/stride for the failing brush).
+* **Startup SIGSEGV** in `FSlateTextureAtlas::CopyDataIntoSlot` (via `SUTStyle::Initialize` -> `FSlateRHIResourceManager::LoadStyleResources`, a memcpy into the atlas buffer before any map loads): seen at least twice. Counts: 1 in 92 client runs visible in the host-b logs since 2026-12-24 (the 02:04 Korbin run, same as the first sighting at 1 in 73), plus the converter's re-check hit with the hotfix binary (its log is not on host-b/host-a). Passes on rerun, no oversized-brush warning. Treat the rate as unknown but around 1-2%; it is on the 5.9.1 list (build with symbols, `LogSlate Verbose`, check atlas size/stride for the failing brush).
 * **Client memory growth on Linux with Intel graphics (Mesa Vulkan), under investigation.** Severe on UHD 630 (runs
   reach the test machine's memory limit). Less frequent on Iris Xe with the same build and Mesa version: in 13
   bot matches read so far, 10 stayed flat at 2.1-2.4 GB, two climbed (4.6 GB and at least 6.5 GB) and one was killed at

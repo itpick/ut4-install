@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Full-map UE 5.9 cook on picknode-02 (docker, shared DDC, --network none for the cook).
+# Full-map UE 5.9 cook on host-b (docker, shared DDC, --network none for the cook).
 #   cook-59-full.sh client   thin client: cook+stage+pak the [base] maps (identical to cook-59.sh), then cook EVERY
 #                            map in the list into Saved/Cooked/Linux so build-all-paks-59.sh can pack them.
 #   cook-59-full.sh server   dedicated server: cook+stage+pak ALL maps for LinuxServer -> StagedBuilds/LinuxServer
