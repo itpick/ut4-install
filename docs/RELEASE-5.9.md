@@ -271,9 +271,9 @@ To undo a flip, change the same one line back; people who already installed 5.9 
   -e PATH=... -l ... --set-platform linux/amd64 -t <ref>`, with `DOCKER_CONFIG` in `/dev/shm`.
 * **Shipped map list for the server (vote and hub map list).** The server only offers maps the clients can load; the list is
   `ShippedClientMapsList=a,b,c` under `[/Script/UnrealTournament.UTGameState]` in the server's Engine.ini (the hub launcher
-  writes it). Generate it from the client paks of ALL three systems and check it in the release step:
+  writes it, together with `-nowrite` on the hub command line). Generate it from the client paks of ALL three systems and check it in the release step:
   `UNREALPAK=<UnrealPak> python3 -I scripts/release59/shipped-maps.py gen <linux.pak> <win64.pak> <mac.pak>` (maps in every pak),
-  and `... check <Engine.ini or the block> <each pak>` (exit 1 if a listed map is missing in a pak). Do this whenever the
+  and `... check <Engine.ini or the block> <each pak>` (exit 1 if a listed map is missing in a pak). For the VOTE list use `... vote --server <server pak> --base <linux pak> --base <win pak> --base <mac pak> --assets maps-linux-v2.json --assets maps-mac-v2.json --assets maps-win-v2.json --exclude exclude.txt --min-age-days N` (assets from `gh release view <tag> --json assets`): base maps plus maps in the server pak that are released on all three platforms, older than N days and not excluded (pulled maps, maps failing the bot check). Installers fetch maps only at install or when the installer is run again, so N is the delay new maps need to reach players. Do this whenever the
   client base pak changes; a stale list sends players to PackageMissing after a vote.
 * **Base packages differ per platform.** Linux and macOS base paks hold different package sets (see the base-pak
   section): build map paks against the list of the platform they are for.
