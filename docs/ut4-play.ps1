@@ -5,6 +5,7 @@
 #   .\ut4-play.ps1 --offline              just launch, no login
 #   .\ut4-play.ps1 --logout               forget the saved login (and end the server session)
 #   .\ut4-play.ps1 --server <url>         master server (default https://ut4.pick.haus)
+#   .\ut4-play.ps1 --maps ask|auto|off    check the signed map index at start (default ask)
 #   (-offline / -logout / -server also work; extras: --dir <install dir>, --dry-run, --auth seed|exchange)
 #
 # Flow: refresh token from Windows Credential Manager (or a username/password
@@ -25,6 +26,7 @@ try { [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::S
 $Server   = if ($env:UT4_PLAY_SERVER) { $env:UT4_PLAY_SERVER } else { 'https://ut4.pick.haus' }
 $DirArg   = ''
 $Offline  = $false; $Logout = $false; $DryRun = $false
+$MapsMode = if ($env:UT4_PLAY_MAPS) { $env:UT4_PLAY_MAPS } else { 'ask' }   # ask | auto | off: new/rebuilt maps from the signed map index
 $AuthMode = if ($env:UT4_PLAY_AUTH) { $env:UT4_PLAY_AUTH } else { 'seed' }   # seed | exchange (see docs/PLAY.md)
 $AuthSet  = [bool]$env:UT4_PLAY_AUTH       # not set explicitly: 5.9 installs default to exchange (below)
 $PreferLine = if ($env:UT_LINE) { $env:UT_LINE } else { '5.8' }   # which default install folder is tried first
@@ -54,11 +56,12 @@ while ($i -lt $args.Count) {
     '^--?logout$'   { $Logout = $true }
     '^--?offline$'  { $Offline = $true }
     '^--?dry-?run$' { $DryRun = $true }
+    '^--?maps$'     { $i++; if ($i -ge $args.Count) { Die '--maps needs ask|auto|off' }; $MapsMode = [string]$args[$i] }
     '^--?server$'   { $i++; if ($i -ge $args.Count) { Die '--server needs a URL' }; $Server = [string]$args[$i] }
     '^--?dir$'      { $i++; if ($i -ge $args.Count) { Die '--dir needs a path' };   $DirArg = [string]$args[$i] }
     '^--?auth$'     { $i++; if ($i -ge $args.Count) { Die '--auth needs seed|exchange' }; $AuthMode = [string]$args[$i]; $AuthSet = $true }
     '^--?line$'     { $i++; if ($i -ge $args.Count) { Die '--line needs 5.8|5.9' }; $PreferLine = [string]$args[$i] }
-    '^--?(h|help)$' { Get-Content $MyInvocation.MyCommand.Path | Select-Object -Skip 1 -First 13 | ForEach-Object { $_ -replace '^# ?','' }; exit 0 }
+    '^--?(h|help)$' { Get-Content $MyInvocation.MyCommand.Path | Select-Object -Skip 1 -First 14 | ForEach-Object { $_ -replace '^# ?','' }; exit 0 }
     '^--$'          { if ($i + 1 -lt $args.Count) { $GameArgs = @($args[($i + 1)..($args.Count - 1)] | ForEach-Object { [string]$_ }) }; $i = $args.Count }
     default         {
       # PowerShell itself swallows the first bare '--', so the game's arguments can arrive without it:
@@ -72,6 +75,7 @@ while ($i -lt $args.Count) {
 $Server = $Server.TrimEnd('/')
 if ($Server -notmatch '^https?://') { $Server = "https://$Server" }
 if ($AuthMode -notin 'seed','exchange') { Die '--auth must be seed or exchange' }
+if ($MapsMode -notin 'ask','auto','off') { Die '--maps must be ask, auto or off' }
 
 # ---- locate game ----
 function Find-Game {
@@ -257,6 +261,99 @@ function Launch([string[]]$extra) {
   if ($line) { Start-Process -FilePath $exe -ArgumentList $line -WorkingDirectory (Split-Path $exe) }
   else       { Start-Process -FilePath $exe -WorkingDirectory (Split-Path $exe) }
 }
+
+# ---- map check: compare the installed maps with the SIGNED map index (see ut4-play for the same logic) ----
+# New or rebuilt maps are listed in one line and fetched after a yes (-maps auto: without asking). Offline, no verifier,
+# no signed index, no console, any error: carry on and start the game. Only files named in the signed index are written
+# (<name>.part first, sha256 checked, then renamed); nothing else is touched. Both pak folders are compared:
+# Content\Paks (installer) and Saved\Paks\DownloadedPaks.
+function Maps-Check {
+  if ($MapsMode -eq 'off' -or -not $Game) { return }
+  try {
+    $idir = $null; $d = Split-Path $Game
+    for ($n = 0; $n -lt 7 -and $d; $n++) { if (Test-Path -LiteralPath (Join-Path $d '.ut-line')) { $idir = $d; break }; $d = Split-Path $d }
+    if (-not $idir) { return }
+    if (Test-Path -LiteralPath (Join-Path $idir '.ut-maps-off')) { return }
+    $lib = Join-Path $idir '.ut-verify.ps1'; $signers = Join-Path $idir '.ut-allowed-signers'
+    if (-not (Test-Path -LiteralPath $lib) -or -not (Test-Path -LiteralPath $signers)) { Dbg 'map check: no verifier in the install dir'; return }
+    $line = ((Get-Content -LiteralPath (Join-Path $idir '.ut-line') -Raw) -replace '\s', '')
+    $tag = if ($line -in '5.9', '59') { 'maps-win-v2' } else { 'maps-win-v1' }
+    $repo = if ($env:UT_REPO) { $env:UT_REPO } else { 'ut4-hub/ut4-install' }
+    $base = if ($env:UT_RELEASE_BASE) { $env:UT_RELEASE_BASE } else { "https://github.com/$repo/releases/download" }
+    if (-not $env:UT_RELEASE_BASE) {
+      try { Invoke-WebRequest -Uri 'https://github.com' -Method Head -UseBasicParsing -TimeoutSec 5 | Out-Null } catch { Dbg 'map check: offline, skipped'; return }
+    }
+    $pakdir = Get-ChildItem -Path $idir -Recurse -Directory -ErrorAction SilentlyContinue | Where-Object { $_.FullName -match 'Content\\Paks$' } | Select-Object -First 1
+    if (-not $pakdir) { return }
+    $dirs = @($pakdir.FullName) + @(Get-ChildItem -Path $idir -Recurse -Directory -ErrorAction SilentlyContinue | Where-Object { $_.FullName -match 'Saved\\Paks\\DownloadedPaks$' } | ForEach-Object { $_.FullName })
+    if ($env:LOCALAPPDATA) { $x = Join-Path $env:LOCALAPPDATA 'UnrealTournament\Saved\Paks\DownloadedPaks'; if (Test-Path -LiteralPath $x) { $dirs += $x } }
+
+    . $lib
+    $env:UT_ALLOWED_SIGNERS = $signers; $env:UT_REQUIRE_SIGNATURE = '0'
+    $rc = @(& { UT-Verify-Index $tag (Join-Path $idir '.ut-seq') } 6>$null 2>$null)[-1]
+    if ($rc -eq 1) { Warn2 "the signed map index for $tag could not be verified - maps left alone"; return }
+    if ($rc -ne 0) { Dbg "map check: no usable signed index ($rc)"; return }
+
+    $names = @($global:UT_IdxFiles.Keys | Where-Object { $_ -match '^[A-Za-z0-9._+-]+\.pak$' } | Sort-Object)
+    # opted out of maps (installer -NoMaps) if no index pak is in Content\Paks at all
+    if (-not ($names | Where-Object { Test-Path -LiteralPath (Join-Path $pakdir.FullName $_) } | Select-Object -First 1)) { Dbg 'map check: no maps installed, skipped'; return }
+
+    $cacheFile = Join-Path $idir '.ut-map-hashes'; $cache = @{}
+    if (Test-Path -LiteralPath $cacheFile) { foreach ($l in (Get-Content -LiteralPath $cacheFile)) { $f = $l -split "`t"; if ($f.Count -eq 4) { $cache[$f[0]] = $f } } }
+    $todo = New-Object System.Collections.ArrayList
+    foreach ($name in $names) {
+      $e = $global:UT_IdxFiles[$name]; $found = $false
+      foreach ($dir in $dirs) {
+        $p = Join-Path $dir $name
+        if (-not (Test-Path -LiteralPath $p)) { continue }
+        $found = $true; $fi = Get-Item -LiteralPath $p
+        if ($fi.Length -ne $e.size) { [void]$todo.Add(@('upd', $name, $p, $e.size)); continue }
+        $mt = [string]$fi.LastWriteTimeUtc.Ticks; $c = $cache[$p]
+        if ($c -and $c[1] -eq [string]$fi.Length -and $c[2] -eq $mt) { $got = $c[3] }
+        else { $got = (Get-FileHash -Algorithm SHA256 -LiteralPath $p).Hash.ToLower(); $cache[$p] = @($p, [string]$fi.Length, $mt, $got) }
+        if ($got -ne $e.sha256) { [void]$todo.Add(@('upd', $name, $p, $e.size)) }
+      }
+      if (-not $found) { [void]$todo.Add(@('new', $name, (Join-Path $pakdir.FullName $name), $e.size)) }
+    }
+    $save = { try { ($cache.Values | ForEach-Object { $_ -join "`t" }) | Set-Content -LiteralPath $cacheFile -Encoding ascii } catch {} }
+    & $save
+    if ($todo.Count -eq 0) { Dbg 'map check: all maps current'; return }
+    $nNew = @($todo | Where-Object { $_[0] -eq 'new' }).Count; $nUpd = $todo.Count - $nNew
+    $bytes = ($todo | ForEach-Object { [int64]$_[3] } | Measure-Object -Sum).Sum
+    $sample = (($todo | ForEach-Object { ($_[1] -replace '-(Recovered-)?(Linux|Mac|Windows)NoEditor\.pak$', '') -replace '\.pak$', '' } | Sort-Object -Unique | Select-Object -First 4) -join ' ')
+    $size = if ($bytes -ge 1GB) { '{0:N1} GB' -f ($bytes / 1GB) } else { '{0} MB' -f [math]::Ceiling($bytes / 1MB) }
+    $msg = "$nNew new and $nUpd updated map(s) are available ($size): $sample ..."
+    if ($DryRun) { Info "maps: $msg (dry run: not downloading)"; return }
+    $go = $true
+    if ($MapsMode -ne 'auto') {
+      if (-not [Console]::IsInputRedirected) {
+        $ans = Read-Host "ut4-play: $msg`nut4-play: download now? [Y/n/never]"
+        if ($ans -match '^(never)$') { Set-Content -LiteralPath (Join-Path $idir '.ut-maps-off') -Value '1' -Encoding ascii; Info "map check turned off (delete $idir\.ut-maps-off to turn it on again)"; $go = $false }
+        elseif ($ans -and $ans -notmatch '^(y|yes)$') { $go = $false }
+      } else { Info "maps: $msg Run ut4-play.ps1 -maps auto to fetch them."; $go = $false }
+    } else { Info "maps: $msg" }
+    if (-not $go) { return }
+    $i = 0; $fails = 0
+    foreach ($t in $todo) {
+      $i++; $name = $t[1]; $dest = $t[2]; $part = "$dest.part"
+      Info "maps [$i/$($todo.Count)] $name"
+      $ok = $false
+      foreach ($try in 1, 2) {
+        if ($try -eq 2) { Remove-Item -LiteralPath $part -Force -ErrorAction SilentlyContinue }
+        & curl.exe -fL --connect-timeout 10 --speed-limit 65536 --speed-time 45 -C - -o $part "$base/$tag/$name" 2>$null | Out-Null
+        if ($LASTEXITCODE -eq 0 -and (Test-Path -LiteralPath $part) -and (& { UT-Check-File $part $name } 6>$null 2>$null)) { $ok = $true; break }
+      }
+      if ($ok) {
+        Move-Item -LiteralPath $part -Destination $dest -Force
+        $fi = Get-Item -LiteralPath $dest; $cache[$dest] = @($dest, [string]$fi.Length, [string]$fi.LastWriteTimeUtc.Ticks, $global:UT_IdxFiles[$name].sha256)
+      } else { Remove-Item -LiteralPath $part -Force -ErrorAction SilentlyContinue; $fails++ }
+    }
+    & $save
+    if ($fails) { Warn2 "$fails map(s) could not be fetched or failed the signed check; they stay as they were" } else { Info 'maps: up to date' }
+  } catch { Dbg "map check failed: $($_.Exception.Message)" }
+}
+
+if (-not $Offline) { Maps-Check }
 
 if ($Offline) { Launch @(); exit 0 }
 

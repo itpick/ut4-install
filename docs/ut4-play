@@ -5,6 +5,7 @@
 #   ut4-play                      sign in (keychain / prompt) and launch
 #   ut4-play -- open 1.2.3.4:7777 pass the rest of the line to the game
 #   ut4-play --offline            just launch, no login
+#   ut4-play --maps ask|auto|off  check the signed map index at start (default ask)
 #   ut4-play --logout             forget the saved login (and end the server session)
 #   ut4-play --server <url>       master server (default https://ut4.pick.haus)
 #
@@ -25,6 +26,7 @@ set -uo pipefail
 SERVER="${UT4_PLAY_SERVER:-https://ut4.pick.haus}"
 UT_DIR_ARG=""
 OFFLINE=0 LOGOUT=0 DRYRUN=0
+MAPS_MODE="${UT4_PLAY_MAPS:-ask}"       # ask | auto | off: new/rebuilt maps from the signed map index
 AUTH_MODE="${UT4_PLAY_AUTH:-seed}"     # seed | exchange   (see docs/PLAY.md)
 AUTH_SET=0; [ -n "${UT4_PLAY_AUTH:-}" ] && AUTH_SET=1   # not set explicitly: 5.9 installs default to exchange (below)
 PREFER_LINE="${UT_LINE:-5.8}"          # which default install folder is tried first (58 or 59)
@@ -48,13 +50,14 @@ redact() {
     -e 's/[0-9a-fA-F]{40,}/<redacted>/g'
 }
 
-usage() { sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//'; }
+usage() { sed -n '2,16p' "$0" | sed 's/^# \{0,1\}//'; }
 
 while [ $# -gt 0 ]; do
   case "$1" in
     --logout)   LOGOUT=1 ;;
     --offline)  OFFLINE=1 ;;
     --dry-run)  DRYRUN=1 ;;
+    --maps)     shift; [ $# -gt 0 ] || die "--maps needs ask|auto|off"; MAPS_MODE="$1" ;;
     --server)   shift; [ $# -gt 0 ] || die "--server needs a URL"; SERVER="$1" ;;
     --dir)      shift; [ $# -gt 0 ] || die "--dir needs a path"; UT_DIR_ARG="$1" ;;
     --auth)     shift; [ $# -gt 0 ] || die "--auth needs seed|exchange"; AUTH_MODE="$1"; AUTH_SET=1 ;;
@@ -68,6 +71,7 @@ done
 
 SERVER="${SERVER%/}"
 case "$SERVER" in http://*|https://*) ;; *) SERVER="https://$SERVER" ;; esac
+case "$MAPS_MODE" in ask|auto|off) ;; *) die "--maps must be ask, auto or off" ;; esac
 case "$AUTH_MODE" in seed|exchange) ;; *) die "--auth must be seed or exchange" ;; esac
 OS="$(uname -s)"
 
@@ -262,6 +266,7 @@ fi
 game_line() { local d="$1" n; for n in 1 2 3; do d="$(dirname "$d")"; [ -f "$d/.ut-line" ] && { tr -d ' \r\n' < "$d/.ut-line"; return 0; }; done; return 1; }
 
 # ----------------------------------------------------------------------- launch
+inst_dir_of() { local d="$1" n; for n in 1 2 3; do d="$(dirname "$d")"; [ -f "$d/.ut-line" ] && { printf '%s' "$d"; return 0; }; done; return 1; }
 GAME="$(find_game)" || {
   if [ -z "${UT4_PLAY_GAME_CMD:-}" ] && [ "$DRYRUN" = 0 ]; then
     die "UT4 install not found. Set UT_DIR or pass --dir <install dir> (default ~/UnrealTournament58, else ~/UnrealTournament59)."
@@ -270,6 +275,138 @@ GAME="$(find_game)" || {
 }
 # UE 5.9 clients honour -AUTH_TYPE=exchangecode: use it unless --auth / UT4_PLAY_AUTH said otherwise.
 if [ "$AUTH_SET" = 0 ] && [ -n "$GAME" ] && [ "$(game_line "$GAME" || true)" = 5.9 ]; then AUTH_MODE=exchange; fi
+
+# --------------------------------------------------------------------- map check
+# At start: compare the maps in the install with the SIGNED map index of the release the installer
+# used (maps-<platform>-v2 for 5.9, -v1 for 5.8). New or rebuilt maps are listed in one line and
+# fetched after a yes (--maps auto: without asking). Offline, no verifier, no signed index, no
+# tty, any error: say nothing much and start the game. Only files named in the signed index are
+# ever written (to <name>.part first, sha256 checked, then renamed); nothing else is touched.
+# Both pak folders are compared: Content/Paks (installer) and Saved/Paks/DownloadedPaks.
+maps_fmt_size() { awk -v b="${1:-0}" 'BEGIN { if (b >= 1073741824) printf "%.1f GB", b/1073741824; else printf "%d MB", (b+1048575)/1048576 }'; }
+maps_mtime() { stat -c %Y "$1" 2>/dev/null || stat -f %m "$1" 2>/dev/null || echo 0; }
+
+# sha256 of a pak, cached by (name, size, mtime) so a normal start does not re-hash gigabytes
+maps_sha_cached() {   # <path> <size>
+  local p="$1" sz="$2" mt c
+  mt="$(maps_mtime "$p")"
+  c="$(awk -F'\t' -v k="$p" -v s="$sz" -v m="$mt" '$1==k && $2==s && $3==m { print $4; exit }' "$MAPS_CACHE" 2>/dev/null)"
+  if [ -n "$c" ]; then printf '%s' "$c"; return 0; fi
+  c="$(ut_sha256 "$p")" || return 1
+  { grep -vF "$p	" "$MAPS_CACHE" 2>/dev/null; printf '%s\t%s\t%s\t%s\n' "$p" "$sz" "$mt" "$c"; } > "$MAPS_CACHE.new" 2>/dev/null \
+    && mv -f "$MAPS_CACHE.new" "$MAPS_CACHE" 2>/dev/null
+  printf '%s' "$c"
+}
+
+maps_check() {
+  [ "$MAPS_MODE" = off ] && return 0
+  [ -n "$GAME" ] || return 0
+  local idir line tag plat base pakdir dldirs d name want wsz p sz got todo n_new=0 n_upd=0 bytes=0 names="" tmp
+  idir="$(inst_dir_of "$GAME")" || return 0
+  [ -f "$idir/.ut-maps-off" ] && return 0
+  [ -s "$idir/.ut-verify.sh" ] && [ -s "$idir/.ut-allowed-signers" ] || { dbg "map check: no verifier in $idir"; return 0; }
+  command -v curl >/dev/null 2>&1 || return 0
+  line="$(tr -d ' \r\n' < "$idir/.ut-line" 2>/dev/null)"
+  if [ "$OS" = Darwin ]; then plat=mac; else plat=linux; fi
+  case "$line" in 5.9|59) tag="maps-$plat-v2" ;; *) tag="maps-$plat-v1" ;; esac
+  base="${UT_RELEASE_BASE:-https://github.com/${UT_REPO:-ut4-hub/ut4-install}/releases/download}"
+  if [ -z "${UT_RELEASE_BASE:-}" ] && ! curl -sI -o /dev/null --connect-timeout 3 --max-time 6 https://github.com 2>/dev/null; then
+    dbg "map check: offline, skipped"; return 0
+  fi
+  pakdir="$(find "$idir" -maxdepth 9 -type d -path '*/Content/Paks' 2>/dev/null | head -1)"
+  [ -n "$pakdir" ] || return 0
+  dldirs="$(find "$idir" -maxdepth 9 -type d -path '*/Saved/Paks/DownloadedPaks' 2>/dev/null)"
+  if [ "$OS" = Darwin ] && [ -d "$HOME/Library/Application Support/Epic/UnrealTournament/Saved/Paks/DownloadedPaks" ]; then
+    dldirs="$dldirs
+$HOME/Library/Application Support/Epic/UnrealTournament/Saved/Paks/DownloadedPaks"
+  fi
+
+  tmp="$(mktemp -d "${TMPDIR:-/tmp}/utplay.XXXXXX")" || return 0
+  MAPS_CACHE="$idir/.ut-map-hashes"
+  # shellcheck disable=SC1090
+  . "$idir/.ut-verify.sh"
+  export UT_ALLOWED_SIGNERS="$idir/.ut-allowed-signers" UT_REQUIRE_SIGNATURE=0
+  local rc=0
+  ut_verify_index "$tag" "$idir/.ut-seq" >/dev/null 2>&1 || rc=$?
+  if [ "$rc" = 1 ]; then warn "the signed map index for $tag could not be verified - maps left alone"; rm -rf "$tmp"; return 0; fi
+  if [ "$rc" != 0 ]; then dbg "map check: no usable signed index ($rc)"; rm -rf "$tmp"; return 0; fi
+
+  : > "$tmp/todo"
+  # The user opted out of maps (installer --no-maps) if no index pak is present in Content/Paks at all.
+  local have_any=0
+  for name in $(ut_idx_names | grep -E '^[A-Za-z0-9._+-]+\.pak$'); do
+    [ -f "$pakdir/$name" ] && { have_any=1; break; }
+  done
+  if [ "$have_any" = 0 ]; then dbg "map check: no maps installed, skipped"; ut_idx_cleanup; rm -rf "$tmp"; return 0; fi
+
+  for name in $(ut_idx_names | grep -E '^[A-Za-z0-9._+-]+\.pak$'); do
+    want="$(ut_idx_sha "$name")"; wsz="$(ut_idx_size "$name")"
+    [ -n "$want" ] && [ -n "$wsz" ] || continue
+    local found=0 stale=0
+    # iterate over folders without word-splitting problems (paths may contain spaces)
+    while IFS= read -r d; do
+      [ -n "$d" ] || continue
+      p="$d/$name"
+      [ -f "$p" ] || continue
+      found=1
+      sz="$(wc -c < "$p" | tr -d ' ')"
+      if [ "$sz" != "$wsz" ]; then stale=1; printf 'upd\t%s\t%s\t%s\n' "$name" "$p" "$wsz" >> "$tmp/todo"; continue; fi
+      got="$(maps_sha_cached "$p" "$sz")"
+      [ "$got" = "$want" ] || { stale=1; printf 'upd\t%s\t%s\t%s\n' "$name" "$p" "$wsz" >> "$tmp/todo"; }
+    done <<EOT
+$pakdir
+$dldirs
+EOT
+    if [ "$found" = 0 ]; then printf 'new\t%s\t%s/%s\t%s\n' "$name" "$pakdir" "$name" "$wsz" >> "$tmp/todo"; fi
+  done
+
+  n_new="$(grep -c '^new' "$tmp/todo" || true)"; n_upd="$(grep -c '^upd' "$tmp/todo" || true)"
+  if [ "$n_new" = 0 ] && [ "$n_upd" = 0 ]; then dbg "map check: all maps current"; ut_idx_cleanup; rm -rf "$tmp"; return 0; fi
+  bytes="$(awk -F'\t' '{ s += $4 } END { printf "%d", s }' "$tmp/todo")"
+  names="$(awk -F'\t' '{ n=$2; sub(/-(Recovered-)?(Linux|Mac|Windows)NoEditor\.pak$/, "", n); sub(/\.pak$/, "", n); print n }' "$tmp/todo" | sort -u | head -4 | tr '\n' ' ')"
+  local msg="$n_new new and $n_upd updated map(s) are available ($(maps_fmt_size "$bytes")): ${names}..."
+  if [ "$DRYRUN" = 1 ]; then info "maps: $msg (dry run: not downloading)"; ut_idx_cleanup; rm -rf "$tmp"; return 0; fi
+  local ans="y"
+  if [ "$MAPS_MODE" != auto ]; then
+    if [ -t 0 ] && [ -t 2 ]; then
+      printf 'ut4-play: %s\nut4-play: download now? [Y/n/never] ' "$msg" >&2
+      read -r ans </dev/tty || ans=n
+      case "$ans" in ""|y|Y|yes|YES) ans=y ;; never|NEVER) : > "$idir/.ut-maps-off"; info "map check turned off (delete $idir/.ut-maps-off to turn it on again)"; ans=n ;; *) ans=n ;; esac
+    else
+      info "maps: $msg Run ut4-play --maps auto to fetch them."; ans=n
+    fi
+  else
+    info "maps: $msg"
+  fi
+  if [ "$ans" = y ]; then
+    local i=0 total fails=0 kind dest part url
+    total=$((n_new + n_upd)); MAPS_ABORT=0
+    trap 'MAPS_ABORT=1' INT
+    while IFS="$(printf '\t')" read -r kind name dest wsz; do
+      [ "$MAPS_ABORT" = 0 ] || break
+      i=$((i+1)); part="$dest.part"; url="$base/$tag/$name"
+      info "maps [$i/$total] $name"
+      local try ok=0
+      for try in 1 2; do
+        [ "$try" = 2 ] && rm -f "$part"
+        if curl -fL --connect-timeout 10 --speed-limit 65536 --speed-time 45 -C - -o "$part" "$url" >/dev/null 2>&1 \
+           && ut_check_file "$part" "$name" >/dev/null 2>&1; then ok=1; break; fi
+        [ "$MAPS_ABORT" = 0 ] || break
+      done
+      if [ "$ok" = 1 ] && mv -f "$part" "$dest" 2>/dev/null; then
+        { grep -vF "$dest	" "$MAPS_CACHE" 2>/dev/null; printf '%s\t%s\t%s\t%s\n' "$dest" "$wsz" "$(maps_mtime "$dest")" "$(ut_idx_sha "$name")"; } > "$MAPS_CACHE.new" 2>/dev/null && mv -f "$MAPS_CACHE.new" "$MAPS_CACHE" 2>/dev/null
+      else
+        rm -f "$part"; fails=$((fails+1))
+      fi
+    done < "$tmp/todo"
+    trap - INT
+    if [ "$MAPS_ABORT" != 0 ]; then info "maps: interrupted, the rest is fetched at the next start"
+    elif [ "$fails" != 0 ]; then warn "$fails map(s) could not be fetched or failed the signed check; they stay as they were"
+    else info "maps: up to date"; fi
+  fi
+  ut_idx_cleanup; rm -rf "$tmp"
+  return 0
+}
 
 launch() {   # launch <extra game args...>
   local args=("$@")
@@ -291,6 +428,8 @@ launch() {   # launch <extra game args...>
     cd "$(dirname "$GAME")" && exec "$GAME" ${args[@]+"${args[@]}"}
   fi
 }
+
+[ "$OFFLINE" = 1 ] || maps_check
 
 if [ "$OFFLINE" = 1 ]; then
   launch
