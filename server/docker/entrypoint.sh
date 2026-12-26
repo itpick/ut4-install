@@ -17,6 +17,10 @@ BEACON_PORT="${BEACON_PORT:-1251}"                               # query beacon 
 MAP="${MAP:-DM-Chill}"
 GAME_MODE="${GAME_MODE:-/Script/UnrealTournament.UTDMGameMode}"
 BOT_FILL="${BOT_FILL:-2}"
+# Network driver of the game connection: the one that decides who hears whom in voice chat.
+# Passed on the command line so it does not depend on the config inside the cooked paks.
+# A hub hands the same value on to the match servers it starts. Set to empty to use the engine's own choice.
+NET_DRIVER="${NET_DRIVER-/Script/UnrealTournament.UTIpNetDriver}"
 
 # Saved/Config user layer overrides the cooked defaults. GetServiceBaseUrl reads
 # [OnlineSubsystemMcp.*ServiceMcp] Domain/Protocol from Engine.ini; the shim reads
@@ -49,4 +53,5 @@ exec ./UnrealTournament/Binaries/Linux/UnrealTournamentServer UnrealTournament \
   "-ini:Engine:[OnlineSubsystemMcp.AccountServiceMcp]:Domain=$MASTER_HOST" \
   "-ini:Engine:[OnlineSubsystemMcp.GameServiceMcp]:Domain=$MASTER_HOST" \
   "-ini:Engine:[OnlineSubsystemUT]:ServerAddressOverride=$SERVER_ADDRESS" \
+  ${NET_DRIVER:+-NetDriverOverrides=$NET_DRIVER} \
   -log -stdout -NoLogTimes -unattended -nosound
