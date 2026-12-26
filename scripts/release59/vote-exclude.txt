@@ -4,9 +4,5 @@
 Dm-Mantle    # Test map (Test/Dm-Mantle), not a playable map
 CTF-Artifact # bots spawn but none moves and none has a goal: no usable navigation
 DM-Kapow     # bots spawn and choose goals but none leaves the spawn area in 120 s (not analysed)
-# Pulled maps (not in the server image anyway):
-LavaGiant
-EternalCave
-CWLv9d
-Megapheus
-Emberstorm
+# Pulled maps need no entry: the vote list is built from the release's current file list, and a map has to be in
+# maps-linux-v2, maps-mac-v2 and maps-win-v2 at generation time (whatever is offline cannot be voted for).
