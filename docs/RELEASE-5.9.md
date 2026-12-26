@@ -269,6 +269,12 @@ To undo a flip, change the same one line back; people who already installed 5.9 
   missing). Export the rootfs and push with crane: `docker create` + `docker export`, then
   `crane append -f rootfs.tar -t <ref>` and `crane mutate <ref> --entrypoint ... --user 1000 -w /server -e HOME=/server
   -e PATH=... -l ... --set-platform linux/amd64 -t <ref>`, with `DOCKER_CONFIG` in `/dev/shm`.
+* **Shipped map list for the server (vote and hub map list).** The server only offers maps the clients can load; the list is
+  `ShippedClientMapsList=a,b,c` under `[/Script/UnrealTournament.UTGameState]` in the server's Engine.ini (the hub launcher
+  writes it). Generate it from the client paks of ALL three systems and check it in the release step:
+  `UNREALPAK=<UnrealPak> python3 -I scripts/release59/shipped-maps.py gen <linux.pak> <win64.pak> <mac.pak>` (maps in every pak),
+  and `... check <Engine.ini or the block> <each pak>` (exit 1 if a listed map is missing in a pak). Do this whenever the
+  client base pak changes; a stale list sends players to PackageMissing after a vote.
 * **Base packages differ per platform.** Linux and macOS base paks hold different package sets (see the base-pak
   section): build map paks against the list of the platform they are for.
 
