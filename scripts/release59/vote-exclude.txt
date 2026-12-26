@@ -1,0 +1,12 @@
+# Maps that must not be offered in the server's map vote / hub map list. One map per line; text after # is the reason.
+# Input to: shipped-maps.py vote --exclude vote-exclude.txt
+# Verdicts from the headless bot test on ut4-server59-test:fix4c (server alone, 120 s, 6 bots, 2026-12-26).
+Dm-Mantle    # Test map (Test/Dm-Mantle), not a playable map
+CTF-Artifact # bots spawn but none moves and none has a goal: no usable navigation
+DM-Kapow     # bots spawn and choose goals but none leaves the spawn area in 120 s (not analysed)
+# Pulled maps (not in the server image anyway):
+LavaGiant
+EternalCave
+CWLv9d
+Megapheus
+Emberstorm
