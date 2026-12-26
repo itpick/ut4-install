@@ -20,11 +20,11 @@ so it must come from the client packages and never be edited by hand.
                                                 but not in the list are only reported
 
   shipped-maps.py vote --server <pak|txt> --base <pak|txt> [--base ...] --assets A.json [--assets B.json ...]
-                       [--exclude FILE] [--min-age-days N]
+                       [--exclude FILE] [--min-age-days N] [--switch ISO]
                                                 the VOTE list = base-pak maps (in every --base) + maps that are
                                                 in the server pak AND released as <Map>-<Plat>NoEditor.pak in EVERY
                                                 --assets release (gh release view maps-<plat>-v2 --json assets),
-                                                older than N days, and not in FILE (one map per line, # comments:
+                                                older than N days (assets created before --switch <ISO time of the installers' 5.9 default flip> count as old), and not in FILE (one map per line, # comments:
                                                 pulled maps, maps failing the bot check). Reasons go to stderr.
 
 A <pak> is read with UnrealPak -List (set UNREALPAK=/path/to/UnrealPak); a file ending in
@@ -60,7 +60,7 @@ def configured(path):
 
 def vote(a):
     import json, datetime
-    server, base, assets, excl, minage = None, [], [], set(), 0
+    server, base, assets, excl, minage, switch = None, [], [], set(), 0, None
     i = 0
     while i < len(a):
         k, v = a[i], a[i + 1] if i + 1 < len(a) else None
@@ -70,6 +70,7 @@ def vote(a):
         elif k == "--exclude":
             excl = {l.split("#")[0].strip().lower() for l in open(v) if l.split("#")[0].strip()}
         elif k == "--min-age-days": minage = int(v)
+        elif k == "--switch": switch = datetime.datetime.fromisoformat(v.replace("Z", "+00:00"))
         else: sys.exit(__doc__)
         i += 2
     if not server or not base or not assets:
@@ -82,7 +83,9 @@ def vote(a):
         for x in d["assets"]:
             m = re.match(r"^(.+)-(?:Linux|Mac|Windows)NoEditor\.pak$", x["name"])
             if m:
-                age = (now - datetime.datetime.fromisoformat(x["createdAt"].replace("Z", "+00:00"))).days
+                created = datetime.datetime.fromisoformat(x["createdAt"].replace("Z", "+00:00"))
+                # every player who used the installer since the 5.9 switch has what was released before it
+                age = 10**6 if (switch is not None and created <= switch) else (now - created).days
                 got[m.group(1).lower()] = age
         rel.append(got)
     out = set.intersection(*[maps_in(b) for b in base])
