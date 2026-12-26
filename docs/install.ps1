@@ -222,6 +222,8 @@ try {
   $libtext = (Invoke-WebRequest -Uri "$RawBase/scripts/ut-verify.ps1" -UseBasicParsing).Content
   if ($libtext -is [byte[]]) { $libtext = [Text.Encoding]::UTF8.GetString($libtext) }
   . ([ScriptBlock]::Create($libtext)); $SigLib = $true
+  # keep a copy next to the trust anchor: ut4-play.ps1 uses it to check the map index at start (best effort)
+  try { Set-Content -LiteralPath (Join-Path $InstallDir '.ut-verify.ps1') -Value $libtext -Encoding UTF8 } catch {}
 } catch {}
 if (-not $SigLib) {
   if ($env:UT_REQUIRE_SIGNATURE -eq '1') { Die "Could not load the signature verifier and UT_REQUIRE_SIGNATURE=1 - refusing to continue." }

@@ -88,6 +88,31 @@ So `ut4-play` has two launch modes, chosen with `--auth` (or `UT4_PLAY_AUTH`):
 The game's own login screen is unaffected, and the game saves its own remember-me login in
 `GameUserSettings.ini` whenever you sign in (that is existing client behaviour).
 
+## Map check at start
+
+Before it signs in, `ut4-play` compares the maps in your install with the **signed map index** of the
+release your installer used (`maps-<platform>-v2` for 5.9, `-v1` for 5.8) and says in one line what is new or
+was rebuilt:
+
+```
+ut4-play: maps: 1 new and 3 updated map(s) are available (118 MB): FR-Foo FR-Bar ...
+ut4-play: download now? [Y/n/never]
+```
+
+* Only files named in the signed index are written, each to `<name>.part` first, checked against the signed
+  sha256, then renamed. Anything else in your pak folders is never touched, and nothing is ever deleted.
+* Both folders are compared: `Content/Paks` (installer) and `Saved/Paks/DownloadedPaks`. A pak that exists
+  in either and differs from the signed hash is replaced in place.
+* A rebuilt map matters: an older copy of a map does not give an error in the game, it just plays differently
+  from what the server has.
+* `--maps ask` (default; asks on a terminal, otherwise only prints the line), `--maps auto` (fetch without
+  asking), `--maps off` (or `UT4_PLAY_MAPS=off`). Answering `never` writes `<install dir>/.ut-maps-off`.
+* Offline, no `ssh-keygen` (OpenSSH >= 8.1), no verifier file in the install dir (the installer leaves
+  `.ut-verify.sh` / `.ut-verify.ps1` and `.ut-allowed-signers` there), no signed index, or any error: it says
+  nothing much and starts the game. A signature that is present but invalid is reported and no map is touched.
+  Installs made with `--no-maps` (no index pak present) are left alone.
+* `scripts/test-play-maps.sh` tests this without network or game.
+
 ## Keychain details
 
 * **macOS**: `security add-generic-password -U -s ut4-play -a <server url>`; the secret is
