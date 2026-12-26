@@ -1,0 +1,4 @@
+
+# real hosts/addresses of the maintainers (never in git); only *.example is tracked
+local/*
+!local/*.example

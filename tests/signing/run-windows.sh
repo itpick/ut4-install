@@ -4,8 +4,8 @@
 # Needs: a Linux host that can serve files to the Windows box (HTTP_HOST, python3) and ssh to
 # the Windows box (WIN_SSH, may include -J jump). Nothing outside $WIN_DIR on the Windows box
 # is touched. Example:
-#   HTTP_USER=ubuntu HTTP_HOST=192.168.68.9 HTTP_BIND=192.168.122.1 \
-#   WIN_JUMP=ubuntu@192.168.68.9 WIN_TARGET=builder@192.168.122.31 WIN_DIR='C:\Users\builder\ut4sig' \
+#   HTTP_USER=ubuntu HTTP_HOST=<http-host> HTTP_BIND=<bridge-address> \
+#   WIN_JUMP=user@<http-host> WIN_TARGET=user@<windows-vm> WIN_DIR='C:\Users\<name>\ut4sig' \
 #   bash tests/signing/run-windows.sh
 set -u
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"

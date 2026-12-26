@@ -1,5 +1,5 @@
 # Source me:  . /mnt/nvme/ut4/ut4-ddc-env.sh ; ut4_ddc_init <engine-root>
-# Wires the LAN-shared UE derived data cache (picknode-02:/mnt/nvme/ut4/ddc-shared, mounted at /mnt/ut4-ddc) into
+# Wires the LAN-shared UE derived data cache (host-b:/mnt/nvme/ut4/ddc-shared, mounted at /mnt/ut4-ddc) into
 # docker-based UE runs. If the share is not really mounted everything below is empty => local DDC only.
 # After init:
 #   UT4_DDC_DOCKER   array of `docker run` args (bind mount)         "${UT4_DDC_DOCKER[@]}"

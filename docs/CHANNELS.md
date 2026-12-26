@@ -35,7 +35,7 @@ because the block store is shared. `DOWNLOAD_BASE` / `-DownloadBase` (or
      (uploads only new blocks to `client-<plat>-store`, writes the manifest to
      `client-<plat>-nightly`). Prefix: none for mac, `LinuxNoEditor` for linux, `""` for win64.
    - bulk tarball: split + upload `ut4-client-<plat>.tar.zst.part-*` to `client-<plat>-nightly`.
-   The nixtop reship scripts (`linux-reship-full.sh`, `win-reship2.sh`, …) already target nightly.
+   The host-d reship scripts (`linux-reship-full.sh`, `win-reship2.sh`, …) already target nightly.
 
 2. **Test the nightly build.** At minimum, confirm the pak carries a complete global
    shader library (a truncated one crashes at launch — "Could not load section 0 of N
