@@ -3,13 +3,12 @@
 
 The server only offers a map to clients (map vote, hub map list) if the shipped clients
 can load it (AUTGameState::IsMapOfferedToClients in the game). The list lives in the
-server's Game.ini:
+server's Engine.ini (NOT Game.ini: the engine deletes the saved Game.ini, see the hub's -nowrite):
 
     [/Script/UnrealTournament.UTGameState]
     ShippedClientMapsList=CTF-Face,DM-Chill,...
 
-(one comma separated line: the engine ignores `+Array=` lines in the saved Game.ini, and a
-line also works as a -ini: override)
+(one comma separated line; `+Array=` lines are not read from the saved ini, and a line also works as a -ini: override)
 
 so it must come from the client packages and never be edited by hand.
 
@@ -19,6 +18,14 @@ so it must come from the client packages and never be edited by hand.
                                                 exit 1 if a configured map is missing from any pak
                                                 (players would hit PackageMissing); maps in the paks
                                                 but not in the list are only reported
+
+  shipped-maps.py vote --server <pak|txt> --base <pak|txt> [--base ...] --assets A.json [--assets B.json ...]
+                       [--exclude FILE] [--min-age-days N]
+                                                the VOTE list = base-pak maps (in every --base) + maps that are
+                                                in the server pak AND released as <Map>-<Plat>NoEditor.pak in EVERY
+                                                --assets release (gh release view maps-<plat>-v2 --json assets),
+                                                older than N days, and not in FILE (one map per line, # comments:
+                                                pulled maps, maps failing the bot check). Reasons go to stderr.
 
 A <pak> is read with UnrealPak -List (set UNREALPAK=/path/to/UnrealPak); a file ending in
 .txt is taken as saved `UnrealPak -List` output. Run with python3 -I.
@@ -36,8 +43,8 @@ def maps_in(src):
             sys.exit("set UNREALPAK to the UnrealPak binary")
         text = subprocess.run([up, src, "-List"], capture_output=True, text=True, errors="replace").stdout
     out = set()
-    for m in re.finditer(r'"([^"]+\.umap)"', text):
-        p = m.group(1)
+    for m in re.finditer(r'"([^"]+\.umap)"|^\s*(\S+\.umap)\s*$', text, re.M):
+        p = m.group(1) or m.group(2)
         if p.startswith("Engine/") or "/Engine/" in p:
             continue
         n = os.path.basename(p)[:-5]
@@ -51,9 +58,54 @@ def configured(path):
     m = re.search(r'^\s*ShippedClientMapsList\s*=\s*(\S+)', open(path).read(), re.M)
     return {x.strip() for x in m.group(1).split(",") if x.strip()} if m else set()
 
-def main(a):
-    if len(a) < 2 or a[0] not in ("gen", "check"):
+def vote(a):
+    import json, datetime
+    server, base, assets, excl, minage = None, [], [], set(), 0
+    i = 0
+    while i < len(a):
+        k, v = a[i], a[i + 1] if i + 1 < len(a) else None
+        if k == "--server": server = v
+        elif k == "--base": base.append(v)
+        elif k == "--assets": assets.append(v)
+        elif k == "--exclude":
+            excl = {l.split("#")[0].strip().lower() for l in open(v) if l.split("#")[0].strip()}
+        elif k == "--min-age-days": minage = int(v)
+        else: sys.exit(__doc__)
+        i += 2
+    if not server or not base or not assets:
         sys.exit(__doc__)
+    now = datetime.datetime.now(datetime.timezone.utc)
+    rel = []
+    for f in assets:
+        d = json.load(open(f, encoding="utf-8"))
+        got = {}
+        for x in d["assets"]:
+            m = re.match(r"^(.+)-(?:Linux|Mac|Windows)NoEditor\.pak$", x["name"])
+            if m:
+                age = (now - datetime.datetime.fromisoformat(x["createdAt"].replace("Z", "+00:00"))).days
+                got[m.group(1).lower()] = age
+        rel.append(got)
+    out = set.intersection(*[maps_in(b) for b in base])
+    srv = maps_in(server)
+    for n in sorted(srv, key=str.lower):
+        if n in out:
+            continue
+        l = n.lower()
+        why = None
+        if l in excl: why = "excluded"
+        elif any(l not in r for r in rel): why = "not released on all platforms"
+        elif any(r[l] < minage for r in rel): why = "released less than %d days ago" % minage
+        if why: print("; not offered: %s (%s)" % (n, why), file=sys.stderr)
+        else: out.add(n)
+    print("[/Script/UnrealTournament.UTGameState]")
+    print("ShippedClientMapsList=" + ",".join(sorted(out, key=str.lower)))
+    return 0
+
+def main(a):
+    if len(a) < 2 or a[0] not in ("gen", "check", "vote"):
+        sys.exit(__doc__)
+    if a[0] == "vote":
+        return vote(a[1:])
     if a[0] == "gen":
         sets = [maps_in(s) for s in a[1:]]
         common = set.intersection(*sets)
